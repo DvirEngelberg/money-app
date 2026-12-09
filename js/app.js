@@ -214,6 +214,9 @@ function viewMore() {
       }).join('')}</ul>` : '<p class="empty small">אין מסמכים.</p>'}
       <button class="btn ghost sm" data-add="docs">+ קבלה / תעודת אחריות</button>
       <p class="mut small">טיפ: את הקבלה עצמה (תמונה/PDF) אפשר לשמור בתיקיית האפליקציה בדרייב ולהדביק כאן את הקישור.</p></section>
+    ${isStandalone() ? '' : `<section class="card"><h3>התקנה כאפליקציה</h3>
+      ${installEvt ? '<button class="btn primary" data-act="install">📲 התקנת האפליקציה בטלפון</button>'
+        : '<p class="mut small">בכרום: תפריט ⋮ ← "הוספה למסך הבית" / "התקנת אפליקציה". האפשרות לא קיימת בכרטיסיית גלישה בסתר (אינקוגניטו) ולא בדפדפן פנימי של אפליקציה אחרת.</p>'}</section>`}
     <section class="card"><h3>סנכרון עם Google Drive</h3>${syncBox}</section>
     <section class="card"><h3>הגדרות</h3>
       <div class="set-row"><span>מראה</span>${UI.chips('theme', [['auto', 'אוטומטי'], ['light', 'בהיר'], ['dark', 'כהה']], localStorage.getItem('money.theme') || 'auto')}</div>
@@ -256,7 +259,26 @@ function bindView(v) {
   v.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => actions[b.dataset.act] && actions[b.dataset.act]()));
 }
 
+let installEvt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; updateInstallBanner(); if (State.tab === 'more') render(); });
+window.addEventListener('appinstalled', () => { installEvt = null; updateInstallBanner(); UI.toast('האפליקציה הותקנה'); });
+function updateInstallBanner() {
+  let b = $('#installBanner');
+  if (!installEvt || isStandalone() || localStorage.getItem('money.hideInstall')) { if (b) b.remove(); return; }
+  if (b) return;
+  b = document.createElement('div'); b.id = 'installBanner'; b.className = 'install-banner';
+  b.innerHTML = '<span>📲 להתקין את "הכסף שלי" כאפליקציה?</span><button class="btn primary sm" data-i="go">התקנה</button><button class="icon-btn" data-i="x" aria-label="סגירה">✕</button>';
+  b.addEventListener('click', e => { const a = e.target.closest('[data-i]'); if (!a) return; if (a.dataset.i === 'go') actions.install(); else { localStorage.setItem('money.hideInstall', '1'); b.remove(); } });
+  document.body.appendChild(b);
+}
+
 const actions = {
+  async install() {
+    if (!installEvt) { UI.toast('בתפריט ⋮ של כרום בחרו "הוספה למסך הבית"'); return; }
+    installEvt.prompt(); const r = await installEvt.userChoice; installEvt = null; updateInstallBanner(); render();
+    if (r.outcome === 'accepted') UI.toast('מתקין...');
+  },
   budget: () => openBudget(State.month),
   copyBudget() {
     const prev = Store.budgetsOfMonth(addMonths(State.month, -1));

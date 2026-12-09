@@ -213,3 +213,7 @@ small { font-size: .78em; }
   padding: 10px 16px; border-radius: 12px; font-size: .9rem; box-shadow: var(--shadow); max-width: 90vw; text-align: center; }
 .toast[hidden], .tip[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+.install-banner { position: fixed; z-index: 40; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 62px); display: flex; align-items: center; gap: 8px;
+  background: var(--card); border: 1px solid var(--gold); border-radius: 16px; padding: 10px 12px; box-shadow: var(--shadow); max-width: 616px; margin: 0 auto; }
+.install-banner span { flex: 1; font-weight: 600; font-size: .9rem; }
