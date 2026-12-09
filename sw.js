@@ -1,5 +1,5 @@
 /* Service worker – עבודה גם בלי אינטרנט */
-const CACHE = 'money-v1.3.0';
+const CACHE = 'money-v1.4.0';
 const SHELL = ['./', 'index.html', 'style.css', 'config.js', 'manifest.json', 'privacy.html', 'vendor/xlsx.full.min.js',
   'js/schema.js', 'js/store.js', 'js/drive.js', 'js/receipts.js', 'js/calc.js', 'js/ui.js', 'js/app.js', 'js/extra.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

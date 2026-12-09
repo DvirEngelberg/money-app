@@ -2,7 +2,7 @@
 'use strict';
 
 const APP = {
-  version: '1.3.0',
+  version: '1.4.0',
   folderName: 'הכסף שלי',
   fileName: 'הכסף שלי.xlsx',
 };
@@ -198,7 +198,18 @@ const GOAL_KINDS = ['חיסכון', 'רכישה', 'חופשה', 'קרן חירו
 const SHIFT_TYPES = ['רגילה', 'שישי', 'שבת', 'חג', 'לילה'];
 /* קבצים מצורפים: איזה שדה, ובאיזו תת-תיקייה בדרייב */
 const FILE_FIELDS = { expenses: 'receipt', documents: 'file', coupons: 'file', docs: 'link' };
-const FILE_FOLDERS = { expenses: 'קבלות', documents: 'מסמכים', coupons: 'קופונים', docs: 'אחריות וקבלות' };
+const FILE_FOLDERS = { expenses: 'קבלות', documents: 'מסמכים', coupons: 'קופונים', docs: 'אחריות' };
+/* איפה כל קובץ יושב בדרייב: קבלות/2026/11 - נובמבר, מסמכים/<קטגוריה>, קופונים, אחריות */
+function filePath(table, row) {
+  if (table === 'expenses') {
+    const d = /^\d{4}-\d{2}/.test(row.date || '') ? row.date : todayISO();
+    const m = Number(d.slice(5, 7));
+    return [FILE_FOLDERS.expenses, d.slice(0, 4), `${pad(m)} - ${HEB_MONTHS[m - 1]}`];
+  }
+  if (table === 'documents') return [FILE_FOLDERS.documents, row.category || 'אחר'];
+  return [FILE_FOLDERS[table]];
+}
+const BACKUP_FOLDER = 'גיבויים';
 
 /* מס ושכר 2026 – הערכה בלבד (רשות המסים / ביטוח לאומי, ינואר 2026) */
 const TAX_2026 = {

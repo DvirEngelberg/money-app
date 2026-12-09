@@ -141,7 +141,7 @@ const Drive = {
     if (tok && window.google && google.accounts) try { google.accounts.oauth2.revoke(tok); } catch (e) { }
     localStorage.removeItem(TOKEN_KEY);
     const m = Store.data.meta;
-    m.connected = false; m.fileId = null; m.folderId = null; m.receiptsFolderId = null; m.email = null; m.lastSync = null;
+    m.connected = false; m.fileId = null; m.folderId = null; m.receiptsFolderId = null; m.folderCache = {}; m.placed = {}; m.email = null; m.lastSync = null;
     // הנתונים נשארים בטלפון; בחיבור הבא יתמזגו כחדשים
     for (const t of Object.keys(TABLES)) { Store.data.base[t] = {}; for (const r of Object.values(Store.data.tables[t])) { if (r._del) delete Store.data.tables[t][r.id]; else r._dirty = true; } }
     Store.save(); this.setStatus('local'); Store.emit('remote');
@@ -197,6 +197,11 @@ const Drive = {
       Store.data.tables = merged; Store.data.base = newBase;
       Store.data.meta.lastSync = Date.now();
       Store.save();
+      try {
+        const n = await Receipts.organize(folderId);
+        if (n) console.log(`organized ${n} files`);
+        await Receipts.monthlyBackup(folderId, Store.data.meta.fileId);
+      } catch (e) { if (e.auth) throw e; console.warn('organize/backup failed', e); }
       this.setStatus('ok');
       Store.emit('remote');
     } catch (e) {

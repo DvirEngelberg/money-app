@@ -62,28 +62,68 @@ const Receipts = {
       const row = Store.data.tables[table] && Store.data.tables[table][id];
       const field = FILE_FIELDS[table];
       if (!row || row._del || !field) { await this.del(it.id); continue; }
-      const sub = await this.ensureFolder(folderId, FILE_FOLDERS[table]);
-      const r = await Drive.uploadBlob(it.blob, this.fileName(table, row, it.type), sub);
+      const path = filePath(table, row);
+      let sub = await this.ensurePath(folderId, path), r;
+      try { r = await Drive.uploadBlob(it.blob, this.fileName(table, row, it.type), sub); }
+      catch (e) { if (e.auth) throw e; this.clearCache(); sub = await this.ensurePath(folderId, path); r = await Drive.uploadBlob(it.blob, this.fileName(table, row, it.type), sub); }
       row[field] = r.webViewLink || `https://drive.google.com/file/d/${r.id}/view`;
+      (Store.data.meta.placed = Store.data.meta.placed || {})[r.id] = sub;
       row.updatedAt = nowStamp(); row._dirty = true;
       await this.del(it.id); n++;
     }
     if (n) Store.save();
     return n;
   },
-  async ensureFolder(parent, name) {
-    const meta = Store.data.meta;
-    meta.subFolders = meta.subFolders || {};
-    if (meta.receiptsFolderId && !meta.subFolders['קבלות']) meta.subFolders['קבלות'] = meta.receiptsFolderId;
-    if (meta.subFolders[name]) return meta.subFolders[name];
-    const q = encodeURIComponent(`name='${Drive.q(name)}' and '${parent}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`);
-    const list = await (await Drive.api(`/files?q=${q}&fields=files(id)`)).json();
-    if (list.files && list.files.length) meta.subFolders[name] = list.files[0].id;
-    else {
-      const r = await (await Drive.api('/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [parent] }) })).json();
-      meta.subFolders[name] = r.id;
+  clearCache() { Store.data.meta.folderCache = {}; Store.save(); },
+  /* מוצא/יוצר שרשרת תיקיות מתחת לתיקיית האפליקציה, עם זיכרון של המזהים */
+  async ensurePath(root, parts) {
+    const meta = Store.data.meta, cache = meta.folderCache = meta.folderCache || {};
+    let parent = root;
+    for (let i = 0; i < parts.length; i++) {
+      const key = parts.slice(0, i + 1).join('/');
+      if (cache[key]) { parent = cache[key]; continue; }
+      const q = encodeURIComponent(`name='${Drive.q(parts[i])}' and '${parent}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+      const list = await (await Drive.api(`/files?q=${q}&fields=files(id)`)).json();
+      if (list.files && list.files.length) parent = list.files[0].id;
+      else parent = (await (await Drive.api('/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: parts[i], mimeType: 'application/vnd.google-apps.folder', parents: [parent] }) })).json()).id;
+      cache[key] = parent;
     }
-    Store.save(); return meta.subFolders[name];
+    Store.save(); return parent;
+  },
+  fileIdOf(link) { const m = String(link || '').match(/\/d\/([\w-]{10,})/) || String(link || '').match(/[?&]id=([\w-]{10,})/); return m ? m[1] : null; },
+
+  /* סידור: מעביר כל קובץ מצורף לתיקייה שלו (לפי תאריך/קטגוריה). רץ בכל סנכרון, עד 25 קבצים בכל פעם */
+  async organize(root) {
+    const meta = Store.data.meta, placed = meta.placed = meta.placed || {};
+    let moved = 0, budget = 25;
+    for (const [table, field] of Object.entries(FILE_FIELDS)) {
+      for (const row of Object.values(Store.data.tables[table] || {})) {
+        if (row._del || budget <= 0) continue;
+        const id = this.fileIdOf(row[field]); if (!id) continue;
+        const path = filePath(table, row), cached = (meta.folderCache || {})[path.join('/')];
+        if (placed[id] === 'x' || (cached && placed[id] === cached)) continue;
+        budget--;
+        try {
+          const f = await (await Drive.api(`/files/${id}?fields=parents`)).json();
+          const parents = f.parents || [], target = await this.ensurePath(root, path);
+          if (!parents.includes(target)) {
+            await Drive.api(`/files/${id}?addParents=${target}&removeParents=${parents.join(',')}&fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            moved++;
+          }
+          placed[id] = target;
+        } catch (e) { if (e.auth) throw e; if (/http 404|forbidden/.test(e.message)) placed[id] = 'x'; } // קובץ שנמחק / לא של האפליקציה – מדלגים
+      }
+    }
+    Store.save(); return moved;
+  },
+
+  /* עותק גיבוי חודשי של קובץ האקסל בתיקייה "גיבויים" */
+  async monthlyBackup(root, fileId) {
+    const meta = Store.data.meta, mk = curMonth();
+    if (!fileId || meta.backupMonth === mk) return false;
+    const g = await this.ensurePath(root, [BACKUP_FOLDER]);
+    await Drive.api(`/files/${fileId}/copy?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: `הכסף שלי - גיבוי ${mk}.xlsx`, parents: [g] }) });
+    meta.backupMonth = mk; Store.save(); return true;
   },
 };
 
