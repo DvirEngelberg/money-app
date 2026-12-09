@@ -141,7 +141,7 @@ const Cal = {
     for (const c of Store.all('classes')) {
       if (!c.start || !c.end) continue;
       const desc = [c.kind, c.lecturer && `מרצה: ${c.lecturer}`, c.location && `מיקום: ${c.location}`, c.note].filter(Boolean).join('\n');
-      const title = `${c.name}${c.kind && c.kind !== 'הרצאה' ? ' – ' + c.kind : ''}`;
+      const title = `${c.name}${['תרגול', 'מעבדה'].includes(c.kind) && !c.name.includes(c.kind) ? ' – ' + c.kind : ''}`;
       const timed = date => ({ summary: title, description: desc, location: c.location || '',
         start: { dateTime: `${date}T${c.start}:00`, timeZone: TZ }, end: { dateTime: `${date}T${c.end}:00`, timeZone: TZ }, reminders: quiet });
       const dates = String(c.dates || '').split(/[,\s;]+/).map(x => normDate(x)).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x));
