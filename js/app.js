@@ -1,0 +1,433 @@
+/* הכסף שלי – מסכים ולוגיקת ממשק */
+'use strict';
+
+const State = {
+  tab: 'home',
+  month: curMonth(),
+  catFilter: null,
+  search: '',
+  shopFilter: 'all',
+  docsFilter: 'all',
+};
+
+/* ================= ניווט ================= */
+function go(tab) {
+  State.tab = tab;
+  $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  $('#fab').hidden = !['home', 'analysis'].includes(tab);
+  render(); window.scrollTo(0, 0);
+}
+function render() {
+  const v = $('#view');
+  const views = { home: viewHome, analysis: viewAnalysis, assets: viewAssets, shopping: viewShopping, more: viewMore };
+  v.innerHTML = views[State.tab]();
+  bindView(v);
+}
+function monthNav() {
+  const next = addMonths(State.month, 1);
+  return `<div class="month-nav">
+    <button class="icon-btn" data-month="${addMonths(State.month, -1)}" aria-label="חודש קודם">›</button>
+    <label class="month-label"><span>${monthLabel(State.month)}</span><input type="month" id="monthPick" value="${State.month}" aria-label="בחירת חודש ושנה"></label>
+    <button class="icon-btn" data-month="${next}" aria-label="חודש הבא">‹</button>
+  </div>`;
+}
+
+/* ================= בית ================= */
+function viewHome() {
+  const s = Calc.month(State.month);
+  const prevB = Store.budgetsOfMonth(addMonths(State.month, -1)).length;
+  let hero;
+  if (s.budget == null) {
+    hero = `<section class="card hero">
+      <div class="hero-label">סך הוצאות החודש</div>
+      <div class="hero-num">${money(s.total)}</div>
+      ${s.oneTime ? `<div class="sub">ללא חד-פעמיים: ${money(s.regular)}</div>` : ''}
+      <div class="notice">לא הוגדר תקציב ל${monthLabel(State.month)}.
+        <div class="row-btns"><button class="btn primary sm" data-act="budget">הגדרת תקציב</button>
+        ${prevB ? '<button class="btn ghost sm" data-act="copyBudget">העתקה מהחודש הקודם</button>' : ''}</div></div>
+    </section>`;
+  } else {
+    const ratio = s.budget ? s.total / s.budget : 0, paceRatio = s.budget ? s.expected / s.budget : 0;
+    const diff = s.total - s.expected;
+    let pace = '';
+    if (s.state === 'current') {
+      pace = Math.abs(diff) < s.budget * 0.02 ? '<span class="tag">בקצב מדויק להיום</span>'
+        : diff < 0 ? `<span class="tag ok">✓ מתחת לקצב להיום ב-${money(-diff)}</span>`
+          : `<span class="tag bad">▲ מעל הקצב להיום ב-${money(diff)}</span>`;
+    } else if (s.state === 'past') pace = '<span class="tag">חודש סגור</span>';
+    hero = `<section class="card hero">
+      <div class="hero-top"><div><div class="hero-label">סך הוצאות החודש</div><div class="hero-num">${money(s.total)}</div>
+        <div class="sub">מתוך ${money(s.budget)} · ${s.left >= 0 ? `נותרו ${money(s.left)}` : `<b class="neg">חריגה של ${money(-s.left)}</b>`}</div></div>
+        <button class="icon-btn" data-act="budget" aria-label="עריכת תקציב">✎</button></div>
+      <div class="pace ${ratio > 1 ? 'over' : ''}">${UI.bar(ratio)}${s.state === 'current' ? `<span class="today" style="right:${Math.min(100, paceRatio * 100)}%" title="הקצב הצפוי להיום"></span>` : ''}</div>
+      <div class="pace-row">${pace}${s.state === 'current' ? `<span class="mut">נוצל ${pct(ratio)} · עברו ${pct(s.day / s.dim)} מהחודש</span>` : `<span class="mut">נוצל ${pct(ratio)}</span>`}</div>
+      ${s.oneTime ? `<div class="sub">מתוכם חד-פעמיים: ${money(s.oneTime)} · ללא חד-פעמיים: ${money(s.regular)}</div>` : ''}
+    </section>`;
+  }
+  const stats = `<section class="stats">
+    <div class="stat"><span>הכנסות</span><b>${money(s.income)}</b></div>
+    <div class="stat"><span>יתרה</span><b class="${s.income - s.total < 0 ? 'neg' : 'pos'}">${money(s.income - s.total)}</b></div>
+    <div class="stat"><span>שיעור חיסכון</span><b>${s.savingRate == null ? '—' : pct(s.savingRate)}</b></div>
+    <div class="stat"><span>ממוצע ליום</span><b>${money(s.perDay)}</b></div>
+    ${s.state === 'current' ? `<div class="stat"><span>צפי סוף חודש <small>(הערכה)</small></span><b>${money(s.forecast)}</b></div>` : ''}
+    <div class="stat"><span>שוטף ללא דיור</span><b>${money(s.regular - sum(s.exp.filter(r => r.category === HOUSING_CATEGORY && !r.oneTime)))}</b></div>
+  </section>`;
+
+  const cats = s.cats.length ? `<section class="card"><h3>לפי קטגוריה</h3><ul class="cats">${s.cats.map(c => {
+    const r = c.budget ? c.spent / c.budget : null;
+    const status = c.budget == null ? '' : r > 1 ? `<span class="neg">חריגה ${money(c.spent - c.budget)}</span>` : `<span class="mut">נותרו ${money(c.budget - c.spent)}</span>`;
+    return `<li class="${State.catFilter === c.name ? 'sel' : ''}" data-cat="${esc(c.name)}"><span class="ci">${c.icon}</span>
+      <div class="cb"><div class="cl"><span>${esc(c.name)}</span><b>${money(c.spent)}${c.budget != null ? `<small> / ${money(c.budget)}</small>` : ''}</b></div>
+      ${c.budget != null ? UI.bar(r, r > 1 ? 'over' : r > 0.85 ? 'warn' : '') : ''}<div class="cs">${status}</div></div></li>`;
+  }).join('')}</ul></section>` : '';
+
+  let list = [...s.exp.map(r => ({ ...r, _t: 'expenses' })), ...s.inc.map(r => ({ ...r, _t: 'income' }))];
+  if (State.catFilter) list = list.filter(r => r._t === 'expenses' && (r.category || 'שונות') === State.catFilter);
+  if (State.search) { const q = State.search.toLowerCase(); list = list.filter(r => `${r.desc} ${r.note} ${r.category} ${r.type} ${r.amount}`.toLowerCase().includes(q)); }
+  list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const groups = {};
+  list.forEach(r => (groups[r.date] = groups[r.date] || []).push(r));
+  const tx = `<section class="card"><div class="tx-head"><h3>פעולות ${State.catFilter ? `· ${esc(State.catFilter)} <button class="link" data-act="clearCat">הצג הכל</button>` : ''}</h3>
+    <input type="search" id="txSearch" placeholder="חיפוש..." value="${esc(State.search)}"></div>
+    ${list.length ? Object.entries(groups).map(([d, rows]) => `<div class="day"><div class="day-h">${fmtDate(d)}<span>${(t => t ? money(t) : '')(sum(rows.filter(r => r._t === 'expenses')))}</span></div>
+      ${rows.map(r => `<button class="tx" data-edit="${r._t}:${r.id}">
+        <span class="ci">${r._t === 'income' ? '💰' : catIcon(r.category)}</span>
+        <span class="tx-b"><span class="tx-d">${esc(r.desc || r.category || r.type || 'ללא תיאור')}</span>
+        <span class="tx-m">${esc(r._t === 'income' ? r.type || 'הכנסה' : r.category || 'שונות')}${r.method ? ' · ' + esc(r.method) : ''}${r.oneTime ? ' · <span class="badge">חד-פעמי</span>' : ''}${r._dirty ? ' · <span class="mut" title="ממתין לסנכרון">⟳</span>' : ''}</span></span>
+        <b class="${r._t === 'income' ? 'pos' : ''}">${r._t === 'income' ? '+' : ''}${money(r.amount, true)}</b></button>`).join('')}</div>`).join('')
+      : `<p class="empty">${s.exp.length + s.inc.length ? 'לא נמצאו פעולות' : 'עדיין אין פעולות בחודש הזה. לחצו על + כדי להוסיף.'}</p>`}
+  </section>`;
+  return monthNav() + hero + stats + cats + tx;
+}
+
+/* ================= ניתוח ================= */
+function viewAnalysis() {
+  const ser = Calc.series(State.month, 6);
+  const withData = ser.filter(s => s.hasData);
+  const withSalary = ser.filter(s => s.salary > 0);
+  const avgSal = withSalary.length ? sum(withSalary, s => s.salary) / withSalary.length : 0;
+  const avgExp = withData.length ? sum(withData, s => s.exp) / withData.length : 0;
+  const avgInc = withData.length ? sum(withData, s => s.inc) / withData.length : 0;
+  const rate = avgInc ? (avgInc - avgExp) / avgInc : null;
+  if (!withData.length) return monthNav() + `<section class="card"><p class="empty">אין נתוני הוצאות לניתוח. הוסיפו הוצאות והכנסות ונתחיל לראות תמונה.</p></section>`;
+
+  const top = `<section class="card"><h3>חצי שנה אחרונה</h3>
+    <div class="stats in">
+      <div class="stat"><span>שיעור חיסכון</span><b>${rate == null ? '—' : pct(rate)}</b></div>
+      <div class="stat"><span>משכורת ממוצעת</span><b>${money(avgSal)}</b><small>${withSalary.length} מתוך 6 חודשים עם משכורת</small></div>
+      <div class="stat"><span>הוצאות ממוצעות</span><b>${money(avgExp)}</b></div>
+      <div class="stat"><span>נחסך בממוצע</span><b class="${avgInc - avgExp < 0 ? 'neg' : 'pos'}">${money(avgInc - avgExp)}</b></div>
+    </div>${barChart(ser)}
+    <details class="tbl"><summary>הצגה כטבלה</summary><table><tr><th>חודש</th><th>הכנסות</th><th>הוצאות</th><th>יתרה</th></tr>
+      ${ser.slice().reverse().map(s => `<tr><td>${monthLabel(s.m, true)}</td><td>${money(s.inc)}</td><td>${money(s.exp)}</td><td>${money(s.inc - s.exp)}</td></tr>`).join('')}</table></details>
+  </section>`;
+
+  const fv = Calc.fixedVariable(State.month);
+  const fvHtml = fv ? `<section class="card"><h3>קבועות מול משתנות · ${monthLabel(State.month)}</h3>
+    <p class="mut small">הוצאות שחוזרות כמעט כל חודש (אותו תיאור ואותה קטגוריה) נחשבות קבועות.</p>
+    <div class="split"><i style="flex:${fv.fixed || 0.0001}" class="s-fixed"></i><i style="flex:${fv.variable || 0.0001}" class="s-var"></i></div>
+    <div class="legend"><span><i class="k s-fixed"></i>קבועות ${money(fv.fixed)}</span><span><i class="k s-var"></i>משתנות ${money(fv.variable)}</span></div>
+    ${fv.items.length ? `<ul class="plain">${fv.items.slice(0, 8).map(([d, v]) => `<li><span>${esc(d)}</span><b>${money(v)}</b></li>`).join('')}</ul>` : ''}
+  </section>` : `<section class="card"><h3>קבועות מול משתנות</h3><p class="mut small">נדרשים לפחות 3 חודשי נתונים לזיהוי הוצאות קבועות.</p></section>`;
+
+  const cv = Calc.catVsAvg(State.month);
+  const maxV = Math.max(1, ...cv.map(c => Math.max(c.spent, c.avg || 0)));
+  const cvHtml = cv.length ? `<section class="card"><h3>קטגוריות מול ממוצע 3 חודשים</h3><ul class="hbars">${cv.map(c => {
+    const d = c.avg ? (c.spent - c.avg) / c.avg : null;
+    return `<li><div class="cl"><span>${c.icon} ${esc(c.name)}</span><b>${money(c.spent)}</b></div>
+      <div class="hb"><i style="width:${c.spent / maxV * 100}%"></i>${c.avg ? `<s style="right:${c.avg / maxV * 100}%" title="ממוצע"></s>` : ''}</div>
+      ${d == null ? '' : `<div class="cs ${d > 0.1 ? 'neg' : d < -0.1 ? 'pos' : 'mut'}">${d > 0 ? '▲' : '▼'} ${pct(Math.abs(d))} ${d > 0 ? 'יותר' : 'פחות'} מהממוצע (${money(c.avg)})</div>`}</li>`;
+  }).join('')}</ul><p class="mut small">הקו האנכי מסמן את הממוצע של 3 החודשים הקודמים.</p></section>` : '';
+
+  const tr = Calc.trends(State.month);
+  const trHtml = `<section class="card"><h3>מגמות שקטות</h3>${tr == null ? '<p class="mut small">נדרשים לפחות 4 חודשי נתונים לזיהוי מגמות.</p>'
+    : tr.length ? `<ul class="plain">${tr.map(t => `<li><span>${t.icon} ${esc(t.name)}</span><b class="${t.up ? 'neg' : 'pos'}">${t.up ? '▲' : '▼'} ${money(t.from)} ← ${money(t.to)}</b></li>`).join('')}</ul><p class="mut small">ממוצע 3 החודשים האחרונים מול 3 החודשים שלפניהם.</p>`
+      : '<p class="mut small">אין שינויים משמעותיים בקטגוריות ב-3 החודשים האחרונים.</p>'}</section>`;
+
+  return monthNav() + top + fvHtml + cvHtml + trHtml;
+}
+
+/* ================= נכסים ================= */
+function viewAssets() {
+  const a = Calc.assets();
+  const sec = (title, table, rows, line, totals, addLabel) => `<section class="card"><div class="tx-head"><h3>${title}</h3><button class="btn ghost sm" data-add="${table}">+ ${addLabel}</button></div>
+    ${totals || ''}${rows.length ? `<ul class="plain clickable">${rows.map(r => `<li data-row="${table}:${r.id}">${line(r)}</li>`).join('')}</ul>` : '<p class="empty small">אין נתונים עדיין.</p>'}</section>`;
+  return `<section class="card hero"><div class="hero-label">שווי נקי משוער</div><div class="hero-num">${money(a.netWorth)}</div>
+      <div class="sub">השקעות אחרי מס + פנסיה וחסכונות − משכנתא</div></section>`
+    + sec('תיק השקעות', 'investments', a.inv, r => {
+      const p = (Number(r.value) || 0) - (Number(r.cost) || 0);
+      return `<span>${esc(r.name)}${r.symbol ? ` <small class="mut">${esc(r.symbol)}</small>` : ''}${r.account ? `<br><small class="mut">${esc(r.account)}</small>` : ''}</span><b>${money(r.value)}<br><small class="${p >= 0 ? 'pos' : 'neg'}">${p >= 0 ? '+' : ''}${money(p)}</small></b>`;
+    }, a.inv.length ? `<div class="stats in">
+        <div class="stat"><span>שווי נוכחי</span><b>${money(a.invValue)}</b></div>
+        <div class="stat"><span>עלות רכישה</span><b>${money(a.invCost)}</b></div>
+        <div class="stat"><span>${a.profit >= 0 ? 'רווח' : 'הפסד'}</span><b class="${a.profit >= 0 ? 'pos' : 'neg'}">${money(a.profit)}${a.invCost ? ` <small>(${pct(a.profit / a.invCost, 1)})</small>` : ''}</b></div>
+        <div class="stat"><span>שווי לאחר מס</span><b>${money(a.afterTax)}</b><small>מס משוער ${money(a.tax)}</small></div></div>
+        <p class="mut small">הערכה בלבד: מס 25% על הרווח הכולל, בלי הצמדה למדד ובלי עמלות.</p>` : '', 'נייר')
+    + sec('פנסיה וחסכונות', 'savings', a.sav, r => `<span>${esc(r.type || '')}${r.provider ? ` · ${esc(r.provider)}` : ''}${r.valueDate ? `<br><small class="mut">עודכן ${fmtDate(r.valueDate)}</small>` : ''}</span><b>${money(r.balance)}${r.monthly ? `<br><small class="mut">${money(r.monthly)} לחודש</small>` : ''}</b>`,
+      a.sav.length ? `<div class="stats in"><div class="stat"><span>סה״כ</span><b>${money(a.savTotal)}</b></div><div class="stat"><span>הפקדות חודשיות</span><b>${money(a.savMonthly)}</b></div></div>` : '', 'חיסכון')
+    + sec('משכנתא', 'mortgage', a.mort, r => `<span>${esc(r.track || 'מסלול')}${r.rate !== '' ? ` · ${r.rate}%` : ''}${r.endDate ? `<br><small class="mut">עד ${fmtDate(r.endDate)}</small>` : ''}</span><b>${money(r.balance)}${r.payment ? `<br><small class="mut">${money(r.payment)} לחודש</small>` : ''}</b>`,
+      a.mort.length ? `<div class="stats in"><div class="stat"><span>יתרה לסילוק</span><b>${money(a.mortTotal)}</b></div><div class="stat"><span>החזר חודשי</span><b>${money(a.mortPayment)}</b></div></div>` : '', 'מסלול')
+    + sec('ביטוחים', 'insurance', a.ins, r => `<span>${esc(r.type || '')}${r.company ? ` · ${esc(r.company)}` : ''}${r.renewal ? `<br><small class="mut">חידוש ${fmtDate(r.renewal)}</small>` : ''}</span><b>${money(r.premium, true)}<br><small class="mut">לחודש</small></b>`,
+      a.ins.length ? `<div class="stats in"><div class="stat"><span>פרמיות חודשיות</span><b>${money(a.insMonthly)}</b></div><div class="stat"><span>פרמיות שנתיות</span><b>${money(a.insMonthly * 12)}</b></div></div>` : '', 'ביטוח');
+}
+
+/* ================= קניות ================= */
+function viewShopping() {
+  const all = Store.all('shopping').sort((a, b) => (a.bought - b.bought) || String(a.name).localeCompare(String(b.name), 'he'));
+  const total = sum(all, r => (Number(r.price) || 0) * (Number(r.qty) || 1));
+  const left = sum(all.filter(r => !r.bought), r => (Number(r.price) || 0) * (Number(r.qty) || 1));
+  const done = all.filter(r => r.bought).length;
+  const list = all.filter(r => State.shopFilter === 'all' || (State.shopFilter === 'open' ? !r.bought : r.bought));
+  return `<section class="card hero"><div class="hero-top"><div><div class="hero-label">רשימת קניות</div><div class="hero-num">${all.length - done}<small> פריטים נשאר לאסוף</small></div></div></div>
+      ${UI.bar(all.length ? done / all.length : 0)}<div class="pace-row"><span class="mut">התקדמות ${done}/${all.length}</span><span class="mut">סה״כ עגלה ${money(total)}</span></div></section>
+    <form class="card add-line" id="shopAdd"><input name="name" placeholder="הקלידו פריט להוספה..." autocomplete="off" list="shopHist"><input name="qty" inputmode="decimal" placeholder="כמות" class="w-s"><button class="btn primary" type="submit">הוסף</button>
+      <datalist id="shopHist">${[...new Set(Store.all('shopping').map(r => r.name))].map(n => `<option value="${esc(n)}">`).join('')}</datalist></form>
+    <section class="card">${UI.chips('shopFilter', [['all', 'הכל'], ['open', 'לא נקנה'], ['done', 'נקנה']], State.shopFilter)}
+      ${list.length ? `<ul class="shop">${list.map(r => `<li class="${r.bought ? 'done' : ''}">
+        <button class="check" data-toggle="${r.id}" aria-label="סימון כנקנה">${r.bought ? '✓' : ''}</button>
+        <button class="sname" data-row="shopping:${r.id}">${esc(r.name)}${Number(r.qty) > 1 ? ` <small>×${r.qty}</small>` : ''}</button>
+        <span class="mut">${r.price ? money((Number(r.price) || 0) * (Number(r.qty) || 1), true) : ''}</span></li>`).join('')}</ul>` : '<p class="empty">הרשימה ריקה.</p>'}
+      <div class="row-btns"><button class="btn ghost sm" data-act="shareShop">שתף רשימה</button><button class="btn ghost sm" data-act="clearBought" ${done ? '' : 'disabled'}>נקה שנקנו</button></div>
+      <div class="pace-row"><span>נותר לשלם: <b>${money(left)}</b></span><span>סה״כ: <b>${money(total)}</b></span></div>
+    </section>`;
+}
+
+/* ================= עוד ================= */
+function viewMore() {
+  const m = Store.data.meta;
+  const docs = Store.all('docs').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const today = todayISO(), soon = isoDate(new Date(Date.now() + 30 * 864e5));
+  const flt = docs.filter(d => State.docsFilter === 'all' || (State.docsFilter === 'active' ? d.warrantyEnd >= today : State.docsFilter === 'soon' ? d.warrantyEnd >= today && d.warrantyEnd <= soon : d.category === State.docsFilter));
+  const syncBox = Drive.connected()
+    ? `<p>מחובר כ-<b dir="ltr">${esc(m.email || '')}</b></p>
+       <p class="mut small">סנכרון אחרון: ${m.lastSync ? new Date(m.lastSync).toLocaleString('he-IL') : 'עדיין לא'} · ממתינים: ${Store.dirtyCount()}</p>
+       <div class="row-btns"><button class="btn primary sm" data-act="sync">סנכרן עכשיו</button>
+       ${Drive.folderUrl() ? `<a class="btn ghost sm" href="${Drive.folderUrl()}" target="_blank" rel="noopener">פתח את התיקייה בדרייב</a>` : ''}
+       <button class="btn ghost sm" data-act="disconnect">ניתוק</button></div>`
+    : `<p class="mut small">הנתונים שמורים כרגע רק בטלפון. בחיבור לגוגל האפליקציה תיצור בדרייב תיקייה בשם "${APP.folderName}" עם קובץ האקסל, ותקבל גישה רק לה.</p>
+       <button class="btn primary" data-act="connect">התחברות עם Google</button>`;
+  return `<section class="card"><h3>קבלות ואחריות</h3>
+      ${UI.chips('docsFilter', [['all', 'הכל'], ['active', 'באחריות'], ['soon', 'פג בחודש הקרוב'], ...DOC_CATEGORIES.map(c => [c, c])], State.docsFilter, 'scroll')}
+      ${flt.length ? `<ul class="plain clickable">${flt.map(d => {
+        const st = !d.warrantyEnd ? '' : d.warrantyEnd < today ? '<small class="mut">האחריות הסתיימה</small>' : d.warrantyEnd <= soon ? `<small class="neg">אחריות עד ${fmtDate(d.warrantyEnd)} ⚠</small>` : `<small class="pos">באחריות עד ${fmtDate(d.warrantyEnd)}</small>`;
+        return `<li data-row="docs:${d.id}"><span>${esc(d.name)}<br><small class="mut">${esc(d.category || '')}${d.store ? ' · ' + esc(d.store) : ''}${d.date ? ' · ' + fmtDate(d.date) : ''}</small></span><b>${d.amount ? money(d.amount) : ''}<br>${st}</b></li>`;
+      }).join('')}</ul>` : '<p class="empty small">אין מסמכים.</p>'}
+      <button class="btn ghost sm" data-add="docs">+ קבלה / תעודת אחריות</button>
+      <p class="mut small">טיפ: את הקבלה עצמה (תמונה/PDF) אפשר לשמור בתיקיית האפליקציה בדרייב ולהדביק כאן את הקישור.</p></section>
+    <section class="card"><h3>סנכרון עם Google Drive</h3>${syncBox}</section>
+    <section class="card"><h3>הגדרות</h3>
+      <div class="set-row"><span>מראה</span>${UI.chips('theme', [['auto', 'אוטומטי'], ['light', 'בהיר'], ['dark', 'כהה']], localStorage.getItem('money.theme') || 'auto')}</div>
+      <div class="row-btns"><button class="btn ghost sm" data-act="budget">תקציב ${monthLabel(State.month)}</button>
+      <button class="btn ghost sm" data-act="export">הורדת קובץ אקסל</button>
+      <label class="btn ghost sm">ייבוא מקובץ אקסל<input type="file" id="importFile" accept=".xlsx,.xls" hidden></label></div>
+      <p class="mut small">גרסה ${APP.version}</p></section>`;
+}
+
+/* ================= אירועים ================= */
+function bindView(v) {
+  v.querySelectorAll('[data-month]').forEach(b => b.addEventListener('click', () => { State.month = b.dataset.month; State.catFilter = null; render(); }));
+  const mp = $('#monthPick', v); if (mp) mp.addEventListener('change', () => { if (mp.value) { State.month = mp.value; State.catFilter = null; render(); } });
+  v.querySelectorAll('[data-cat]').forEach(li => li.addEventListener('click', () => { State.catFilter = State.catFilter === li.dataset.cat ? null : li.dataset.cat; render(); }));
+  v.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => { const [t, id] = b.dataset.edit.split(':'); openEntry(t, Store.get(t, id)); }));
+  v.querySelectorAll('[data-row]').forEach(li => li.addEventListener('click', () => {
+    const [t, id] = li.dataset.row.split(':'); const titles = { investments: 'נייר ערך', savings: 'חיסכון', mortgage: 'מסלול משכנתא', insurance: 'ביטוח', docs: 'קבלה / אחריות', shopping: 'פריט' };
+    UI.editRow(t, Store.get(t, id), titles[t], render);
+  }));
+  v.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
+    const t = b.dataset.add; const titles = { investments: 'נייר ערך חדש', savings: 'חיסכון חדש', mortgage: 'מסלול משכנתא', insurance: 'ביטוח חדש', docs: 'קבלה / אחריות' };
+    UI.editRow(t, t === 'docs' ? { date: todayISO() } : t === 'investments' || t === 'savings' ? { valueDate: todayISO() } : {}, titles[t], render);
+  }));
+  const ts = $('#txSearch', v);
+  if (ts) ts.addEventListener('input', () => { State.search = ts.value; clearTimeout(ts._t); ts._t = setTimeout(() => { const pos = ts.selectionStart; render(); const n = $('#txSearch'); n.focus(); n.setSelectionRange(pos, pos); }, 250); });
+  v.querySelectorAll('.col[data-tip]').forEach(g => g.addEventListener('click', () => UI.tip(g, g.dataset.tip)));
+  UI.bindChips(v, (name, val) => {
+    if (name === 'shopFilter') { State.shopFilter = val; render(); }
+    if (name === 'docsFilter') { State.docsFilter = val; render(); }
+    if (name === 'theme') setTheme(val);
+  });
+  const sa = $('#shopAdd', v);
+  if (sa) sa.addEventListener('submit', e => {
+    e.preventDefault(); const name = sa.name.value.trim(); if (!name) return;
+    const prev = Store.all('shopping').find(r => r.name === name);
+    Store.put('shopping', { name, qty: sa.qty.value || 1, price: prev ? prev.price : '', bought: false }); render(); $('#shopAdd input').focus();
+  });
+  v.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => { const r = Store.get('shopping', b.dataset.toggle); Store.put('shopping', { ...r, bought: !r.bought }); render(); }));
+  const imp = $('#importFile', v); if (imp) imp.addEventListener('change', () => importXlsx(imp.files[0]));
+  v.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => actions[b.dataset.act] && actions[b.dataset.act]()));
+}
+
+const actions = {
+  budget: () => openBudget(State.month),
+  copyBudget() {
+    const prev = Store.budgetsOfMonth(addMonths(State.month, -1));
+    prev.forEach(b => Store.setBudget(State.month, b.category, b.amount));
+    UI.toast(`התקציב הועתק ל${monthLabel(State.month)}`); render();
+  },
+  clearCat() { State.catFilter = null; render(); },
+  connect: () => Drive.connect(),
+  sync: () => Drive.sync({ interactive: true }),
+  disconnect() { if (UI.confirm('לנתק את החיבור לגוגל? הנתונים יישארו בטלפון ובדרייב.')) { Drive.disconnect(); render(); } },
+  export() {
+    const buf = XL.build(Store.data.tables);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: XLSX_MIME }));
+    a.download = APP.fileName; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  },
+  clearBought() { Store.all('shopping').filter(r => r.bought).forEach(r => Store.remove('shopping', r.id)); render(); },
+  async shareShop() {
+    const items = Store.all('shopping').filter(r => !r.bought);
+    const text = 'רשימת קניות:\n' + items.map(r => `• ${r.name}${Number(r.qty) > 1 ? ' ×' + r.qty : ''}`).join('\n');
+    try { if (navigator.share) await navigator.share({ title: 'רשימת קניות', text }); else { await navigator.clipboard.writeText(text); UI.toast('הרשימה הועתקה'); } } catch (e) { }
+  },
+};
+
+async function importXlsx(file) {
+  if (!file) return;
+  try {
+    const parsed = XL.parse(await file.arrayBuffer());
+    if (!parsed.foundSheets) { UI.toast('לא נמצאו בקובץ גיליונות במבנה של האפליקציה'); return; }
+    let n = 0;
+    for (const t of Object.keys(TABLES)) for (const r of Object.values(parsed.tables[t])) { if (!Store.data.tables[t][r.id]) { Store.put(t, r); n++; } }
+    UI.toast(`יובאו ${n} רשומות חדשות`); render(); Drive.schedule(500);
+  } catch (e) { console.error(e); UI.toast('שגיאה בפענוח קובץ אקסל'); }
+}
+
+/* ================= הוספת/עריכת הוצאה או הכנסה ================= */
+function openEntry(table = 'expenses', row = null) {
+  const isEdit = !!row;
+  row = row || { date: todayISO(), method: localStorage.getItem('money.lastMethod') || 'אשראי' };
+  let kind = table, catTouched = isEdit;
+  const descs = [...new Set(Store.all('expenses').map(r => r.desc).filter(Boolean))].slice(-300);
+  const html = () => `<h2>${isEdit ? 'עריכה' : 'הוספה'}</h2>
+    ${isEdit ? '' : UI.chips('kind', [['expenses', 'הוצאה'], ['income', 'הכנסה']], kind, 'seg')}
+    <form class="form" id="entry">
+      <input class="amount" name="amount" inputmode="decimal" placeholder="₪0" value="${esc(row.amount ?? '')}" aria-label="סכום" required>
+      <label>תיאור<input name="desc" list="descList" value="${esc(row.desc || '')}" autocomplete="off" placeholder="${kind === 'expenses' ? 'למשל: סופר, דלק, ארנונה' : 'למשל: משכורת דצמבר'}"></label>
+      <datalist id="descList">${descs.map(d => `<option value="${esc(d)}">`).join('')}</datalist>
+      ${kind === 'expenses'
+    ? `<div class="lbl">קטגוריה</div>${UI.chips('category', CATEGORIES.map(c => [c.name, `${c.icon} ${c.name}`]), row.category || '', 'grid')}
+         <div class="lbl">אמצעי תשלום</div>${UI.chips('method', PAY_METHODS, row.method || '')}
+         <label class="row-check"><input type="checkbox" name="oneTime" ${row.oneTime ? 'checked' : ''}> הוצאה חד-פעמית (לא חלק מהשוטף)</label>`
+    : `<div class="lbl">סוג</div>${UI.chips('type', INCOME_TYPES, row.type || 'משכורת')}`}
+      <label>תאריך<input type="date" name="date" value="${esc(row.date || todayISO())}" required></label>
+      <label>הערה<input name="note" value="${esc(row.note || '')}"></label>
+      <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>
+        ${isEdit ? '<button class="btn danger" type="button" data-del>מחיקה</button>' : ''}<button class="btn ghost" type="button" data-close>ביטול</button></div>
+    </form>`;
+  const mount = root => {
+    const f = $('#entry', root);
+    setTimeout(() => f.amount.focus(), 120);
+    UI.bindChips(root, (name, val) => {
+      if (name === 'kind') { kind = val; row = { ...row, amount: f.amount.value, desc: f.desc.value, date: f.date.value }; $('#sheetBody').innerHTML = html(); mount($('#sheetBody')); }
+      if (name === 'category') catTouched = true;
+    });
+    f.desc.addEventListener('input', () => {
+      if (kind !== 'expenses' || catTouched) return;
+      const d = f.desc.value.trim();
+      const prev = Store.all('expenses').filter(r => r.desc === d).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+      const c = prev ? prev.category : guessCategory(d);
+      if (c) $$('[data-chips="category"] .chip', root).forEach(ch => ch.classList.toggle('on', ch.dataset.val === c));
+      if (prev && prev.method) $$('[data-chips="method"] .chip', root).forEach(ch => ch.classList.toggle('on', ch.dataset.val === prev.method));
+    });
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const amount = normNum(f.amount.value);
+      if (amount === '' || amount <= 0) { UI.toast('נא להזין סכום'); f.amount.focus(); return; }
+      const out = { ...row, amount, desc: f.desc.value.trim(), date: f.date.value, note: f.note.value.trim() };
+      if (kind === 'expenses') {
+        out.category = UI.chipVal(root, 'category') || guessCategory(out.desc) || 'שונות';
+        out.method = UI.chipVal(root, 'method'); out.oneTime = f.oneTime.checked;
+        if (out.method) localStorage.setItem('money.lastMethod', out.method);
+      } else out.type = UI.chipVal(root, 'type') || 'אחר';
+      if (isEdit && table !== kind) Store.remove(table, row.id);
+      Store.put(kind, out);
+      UI.closeSheet(); UI.toast(isEdit ? 'עודכן' : `נוסף: ${money(amount, true)}`);
+      if (monthOf(out.date) !== State.month && !isEdit) State.month = monthOf(out.date);
+      render();
+    });
+    const del = $('[data-del]', root);
+    if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק את הפעולה?')) { Store.remove(table, row.id); UI.closeSheet(); render(); } });
+  };
+  UI.openSheet(html(), mount);
+}
+
+/* ================= תקציב ================= */
+function openBudget(mk) {
+  const total = Store.budgetFor(mk, TOTAL_BUDGET);
+  const prevMonth = addMonths(mk, -1), prev = Store.budgetsOfMonth(prevMonth);
+  const html = `<h2>תקציב · ${monthLabel(mk)}</h2>
+    <p class="mut small">התקציב תקף לחודש הזה בלבד. בתחילת כל חודש צריך להגדיר אותו מחדש (אפשר להעתיק מהחודש הקודם).</p>
+    <form class="form" id="budForm">
+      <label class="big">תקציב כללי לחודש<input name="${TOTAL_BUDGET}" inputmode="decimal" value="${total ?? ''}" placeholder="למשל 9000"></label>
+      <div class="lbl">תת-תקציב לכל קטגוריה <span class="mut" id="budSum"></span></div>
+      <div class="bud-grid">${CATEGORIES.map(c => `<label><span>${c.icon} ${c.name}</span><input name="${c.name}" inputmode="decimal" value="${Store.budgetFor(mk, c.name) ?? ''}"></label>`).join('')}</div>
+      <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>
+        ${prev.length ? '<button class="btn ghost" type="button" id="budCopy">מילוי מהחודש הקודם</button>' : ''}
+        <button class="btn ghost" type="button" data-close>ביטול</button></div></form>`;
+  UI.openSheet(html, root => {
+    const f = $('#budForm', root);
+    const upd = () => {
+      const s = CATEGORIES.reduce((a, c) => a + (Number(normNum(f.elements[c.name].value)) || 0), 0);
+      const t = Number(normNum(f.elements[TOTAL_BUDGET].value)) || 0;
+      $('#budSum', root).textContent = s ? `(סה״כ ${money(s)}${t ? (s > t ? ` · ${money(s - t)} מעל הכללי` : ` · ${money(t - s)} לא מוקצה`) : ''})` : '';
+    };
+    f.addEventListener('input', upd); upd();
+    const cp = $('#budCopy', root);
+    if (cp) cp.addEventListener('click', () => { prev.forEach(b => { const el = f.elements[b.category]; if (el) el.value = b.amount; }); upd(); });
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      [TOTAL_BUDGET, ...CATEGORIES.map(c => c.name)].forEach(n => {
+        const v = normNum(f.elements[n].value), cur = Store.budgetFor(mk, n);
+        if (v === '' ? cur != null : v !== cur) Store.setBudget(mk, n, v);
+      });
+      UI.closeSheet(); UI.toast('התקציב נשמר'); render();
+    });
+  });
+}
+
+/* ================= סנכרון, נושא, אתחול ================= */
+function updatePill() {
+  const p = $('#syncPill'), labels = {
+    local: 'מקומי בלבד', idle: 'מחובר', syncing: 'מסנכרן...', offline: 'מצב אופליין', auth: 'לחצו לסנכרון', error: 'שגיאת סנכרון',
+  };
+  let txt = labels[Drive.status] || '';
+  if (Drive.status === 'ok') {
+    const d = Store.dirtyCount(), ls = Store.data.meta.lastSync;
+    const mins = ls ? Math.floor((Date.now() - ls) / 60000) : null;
+    txt = d ? `${d} ממתינים` : mins == null ? 'מחובר' : mins < 1 ? 'עודכן עכשיו' : mins < 60 ? `לפני ${mins} דק׳` : 'מסונכרן';
+  }
+  if (Drive.status === 'local' && Drive.connected()) txt = 'מחובר';
+  p.className = 'pill st-' + Drive.status; $('.txt', p).textContent = txt; p.title = Drive.statusMsg || txt;
+}
+function setTheme(t) {
+  if (t === 'auto') { localStorage.removeItem('money.theme'); delete document.documentElement.dataset.theme; }
+  else { localStorage.setItem('money.theme', t); document.documentElement.dataset.theme = t; }
+}
+
+function init() {
+  Store.load();
+  Store.onChange(reason => {
+    updatePill();
+    if (reason === 'local') Drive.schedule(3000);
+    if (reason === 'remote' && $('#sheetWrap').hidden) render();
+  });
+  $$('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
+  $('#fab').addEventListener('click', () => openEntry('expenses'));
+  $('#syncPill').addEventListener('click', () => { if (Drive.connected()) Drive.sync({ interactive: true }); else go('more'); });
+  $('#themeBtn').addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    setTheme(dark ? 'light' : 'dark'); if (State.tab === 'more') render();
+  });
+  $('#sheetWrap').addEventListener('click', e => { if (e.target.closest('[data-close]')) UI.closeSheet(); });
+  window.addEventListener('popstate', () => UI.closeSheet(true));
+  document.addEventListener('click', e => { if (!e.target.closest('.col')) UI.hideTip(); });
+  window.addEventListener('online', () => Drive.schedule(500));
+  window.addEventListener('offline', () => Drive.setStatus('offline', 'אין חיבור'));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { Drive.schedule(800); if (State.month < curMonth() && State.tab === 'home') { /* נשאר בחודש שנבחר */ } } });
+  setInterval(updatePill, 30000);
+  if (Drive.connected()) Drive.setStatus('idle');
+  go('home'); updatePill();
+  if (Drive.connected()) Drive.sync();
+  if (/[?&]add=1/.test(location.search)) { history.replaceState(null, '', location.pathname); openEntry('expenses'); }
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+}
+document.addEventListener('DOMContentLoaded', init);

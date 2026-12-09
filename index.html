@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#090d16" media="(prefers-color-scheme:dark)">
+<script>(function(){try{var t=localStorage.getItem('money.theme');if(t==='dark'||t==='light'){document.documentElement.dataset.theme=t}}catch(e){}})();</script>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<title>הכסף שלי</title>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon-192.png" alt=""><h1>הכסף שלי</h1></div>
+  <div class="top-actions">
+    <button id="syncPill" class="pill" type="button"><span class="dot"></span><span class="txt">מקומי בלבד</span></button>
+    <button id="themeBtn" class="icon-btn" type="button" aria-label="החלפת מצב כהה/בהיר">◐</button>
+  </div>
+</header>
+
+<main id="view" class="view" aria-live="polite"></main>
+
+<button id="fab" class="fab" type="button" aria-label="הוספת הוצאה או הכנסה">+</button>
+
+<nav class="tabs" aria-label="ניווט">
+  <button data-tab="home" class="active"><span class="ti">🏠</span><span>בית</span></button>
+  <button data-tab="analysis"><span class="ti">📊</span><span>ניתוח</span></button>
+  <button data-tab="assets"><span class="ti">💼</span><span>נכסים</span></button>
+  <button data-tab="shopping"><span class="ti">🛒</span><span>קניות</span></button>
+  <button data-tab="more"><span class="ti">☰</span><span>עוד</span></button>
+</nav>
+
+<div id="sheetWrap" class="sheet-wrap" hidden>
+  <div class="sheet-bg" data-close></div>
+  <section class="sheet" role="dialog" aria-modal="true"><div id="sheetBody"></div></section>
+</div>
+<div id="tip" class="tip" hidden></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="config.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="js/schema.js"></script>
+<script src="js/store.js"></script>
+<script src="js/drive.js"></script>
+<script src="js/calc.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
