@@ -97,6 +97,7 @@ function viewHome() {
         <span class="tx-m">${esc(r._t === 'income' ? r.type || 'הכנסה' : r.category || 'שונות')}${r.method ? ' · ' + esc(r.method) : ''}${r.oneTime ? ' · <span class="badge">חד-פעמי</span>' : ''}${r.receipt || (r._t === 'expenses' && Receipts.isPending(Receipts.key('expenses', r.id))) ? ' · 🧾' : ''}${r._dirty ? ' · <span class="mut" title="ממתין לסנכרון">⟳</span>' : ''}</span></span>
         <b class="${r._t === 'income' ? 'pos' : ''}">${r._t === 'income' ? '+' : ''}${money(r.amount, true)}</b></button>`).join('')}</div>`).join('')
       : `<p class="empty">${s.exp.length + s.inc.length ? 'לא נמצאו פעולות' : 'עדיין אין פעולות בחודש הזה. לחצו על + כדי להוסיף.'}</p>`}
+    <button class="btn ghost sm copy-btn" data-act="copyMonth">📋 העתקת הוצאות קבועות מחודש אחר</button>
   </section>`;
   const welcome = !Store.all('expenses').length && !Store.all('income').length && !localStorage.getItem('money.welcomed') ? `<section class="card welcome">
     <h3>ברוכים הבאים ל"הכסף שלי" 👋</h3>
@@ -282,6 +283,7 @@ function updateInstallBanner() {
 }
 
 const actions = {
+  copyMonth: () => openCopyMonth(addMonths(State.month, -1), State.month),
   welcomed() { localStorage.setItem('money.welcomed', '1'); render(); },
   async install() {
     if (!installEvt) { UI.toast('בתפריט ⋮ של כרום בחרו "הוספה למסך הבית"'); return; }
@@ -346,6 +348,7 @@ function openEntry(table = 'expenses', row = null) {
       <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>
         ${isEdit ? '<button class="btn danger" type="button" data-del>מחיקה</button>' : ''}<button class="btn ghost" type="button" data-close>ביטול</button></div>
       ${isEdit && table === 'expenses' ? '<button class="btn ghost sm split-btn" type="button" data-split>✂️ פיצול ההוצאה (למשל: חלק מהקנייה הוא ציוד לבית)</button>' : ''}
+      ${isEdit ? `<button class="btn ghost sm split-btn" type="button" data-dup>📋 העתקה לחודש הבא (${monthLabel(addMonths(monthOf(row.date) || State.month, 1))})</button>` : ''}
     </form>`;
   const mount = root => {
     const f = $('#entry', root);
@@ -382,12 +385,65 @@ function openEntry(table = 'expenses', row = null) {
       if (monthOf(out.date) !== State.month && !isEdit) State.month = monthOf(out.date);
       render();
     });
+    const dup = $('[data-dup]', root);
+    if (dup) dup.addEventListener('click', () => {
+      const src = Store.get(table, row.id), to = addMonths(monthOf(src.date), 1);
+      const n = copyRows([{ t: table, r: src }], to);
+      UI.closeSheet(); UI.toast(`הועתק ל${monthLabel(to)}`); State.month = to; render();
+    });
     const sp = $('[data-split]', root);
     if (sp) sp.addEventListener('click', () => openSplit(Store.get('expenses', row.id)));
     const del = $('[data-del]', root);
     if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק את הפעולה?')) { Store.remove(table, row.id); Receipts.del(Receipts.key(table, row.id)).catch(() => { }); UI.closeSheet(); render(); } });
   };
   UI.openSheet(html(), mount);
+}
+
+/* ================= העתקת הוצאות בין חודשים ================= */
+const RECURRING_CATS = ['דיור', 'חשבונות', 'תקשורת', 'חינוך ולימודים', 'ביטוח', 'בנק ועמלות', 'ילדים'];
+const sameKey = r => `${(r.desc || '').trim().toLowerCase()}|${r.category || r.type || ''}`;
+function shiftDate(iso, toMonth) {
+  const day = Math.min(Number((iso || '').slice(8, 10)) || 1, daysInMonth(toMonth));
+  return `${toMonth}-${pad(day)}`;
+}
+function copyRows(items, toMonth) {
+  items.forEach(({ t, r, amount }) => {
+    const { id, updatedAt, receipt, _dirty, _del, ...rest } = r;
+    Store.put(t, { ...rest, amount: amount ?? r.amount, date: shiftDate(r.date, toMonth), receipt: '', note: r.note && !/^הועתק מ/.test(r.note) ? r.note : `הועתק מ${monthLabel(monthOf(r.date))}` });
+  });
+  return items.length;
+}
+function openCopyMonth(from, to) {
+  const rows = [...Store.all('expenses').filter(r => monthOf(r.date) === from).map(r => ({ t: 'expenses', r })),
+    ...Store.all('income').filter(r => monthOf(r.date) === from).map(r => ({ t: 'income', r }))]
+    .sort((a, b) => (a.t === b.t ? 0 : a.t === 'income' ? 1 : -1) || (a.r.date || '').localeCompare(b.r.date || ''));
+  const existing = new Set([...Store.all('expenses'), ...Store.all('income')].filter(r => monthOf(r.date) === to).map(sameKey));
+  const fixedDesc = new Set(((Calc.fixedVariable(from) || {}).items || []).map(([d]) => d));
+  const pre = x => !existing.has(sameKey(x.r)) && !x.r.oneTime && (x.t === 'expenses' ? (RECURRING_CATS.includes(x.r.category) || fixedDesc.has(x.r.desc)) : false);
+  const months = [...new Set([...Store.all('expenses'), ...Store.all('income')].map(r => monthOf(r.date)).filter(m => m && m !== to))].sort().reverse();
+  if (!months.includes(from)) months.unshift(from);
+  const html = `<h2>📋 העתקה ל${monthLabel(to)}</h2>
+    <label class="form">מאיזה חודש להעתיק?<select id="cpFrom">${months.map(m => `<option value="${m}"${m === from ? ' selected' : ''}>${monthLabel(m)}</option>`).join('')}</select></label>
+    ${rows.length ? `<p class="mut small">סימנתי מראש הוצאות שנראות קבועות (דיור, חשבונות, תקשורת, לימודים, ביטוח). אפשר לשנות סכום לפני ההעתקה. היום בחודש נשמר.</p>
+    <div class="row-btns"><button class="btn ghost sm" type="button" data-all="1">סימון הכל</button><button class="btn ghost sm" type="button" data-all="0">ניקוי</button></div>
+    <ul class="copy-list">${rows.map((x, i) => { const dup = existing.has(sameKey(x.r)); return `<li class="${dup ? 'dup' : ''}">
+      <label class="row-check"><input type="checkbox" data-i="${i}"${pre(x) ? ' checked' : ''}>
+        <span>${x.t === 'income' ? '💰' : catIcon(x.r.category)} ${esc(x.r.desc || x.r.category || x.r.type || 'ללא תיאור')}<br><small class="mut">${fmtDate(x.r.date)} → ${fmtDate(shiftDate(x.r.date, to))}${x.r.oneTime ? ' · חד-פעמי' : ''}${dup ? ' · <b>כבר קיים ב' + monthLabel(to) + '</b>' : ''}</small></span></label>
+      <input class="cp-amt" inputmode="decimal" data-amt="${i}" value="${x.r.amount}"></li>`; }).join('')}</ul>
+    <div class="form-actions"><button class="btn primary" type="button" data-go-copy>העתקה (<span id="cpN">0</span>)</button><button class="btn ghost" type="button" data-close>ביטול</button></div>`
+    : `<p class="empty">אין פעולות ב${monthLabel(from)}.</p>`}`;
+  UI.openSheet(html, root => {
+    $('#cpFrom', root).addEventListener('change', e => openCopyMonth(e.target.value, to));
+    const boxes = $$('[data-i]', root), cnt = () => { const n = boxes.filter(b => b.checked).length; const el = $('#cpN', root); if (el) el.textContent = n; };
+    boxes.forEach(b => b.addEventListener('change', cnt)); cnt();
+    $$('[data-all]', root).forEach(b => b.addEventListener('click', () => { boxes.forEach(x => { x.checked = b.dataset.all === '1'; }); cnt(); }));
+    const go = $('[data-go-copy]', root);
+    if (go) go.addEventListener('click', () => {
+      const sel = boxes.filter(b => b.checked).map(b => { const i = Number(b.dataset.i); return { ...rows[i], amount: normNum($(`[data-amt="${i}"]`, root).value) || rows[i].r.amount }; });
+      if (!sel.length) return UI.toast('לא נבחרו פעולות');
+      copyRows(sel, to); UI.closeSheet(); UI.toast(`הועתקו ${sel.length} פעולות ל${monthLabel(to)}`); State.month = to; render();
+    });
+  });
 }
 
 /* ================= פיצול הוצאה ================= */
