@@ -2,7 +2,7 @@
 'use strict';
 
 const APP = {
-  version: '1.0.2',
+  version: '1.1.0',
   folderName: 'הכסף שלי',
   fileName: 'הכסף שלי.xlsx',
 };
@@ -20,6 +20,7 @@ const TABLES = {
       ['method', 'אמצעי תשלום', 'str'],
       ['oneTime', 'חד-פעמי', 'bool'],
       ['note', 'הערה', 'str'],
+      ['receipt', 'קבלה', 'str'],
     ],
   },
   income: {

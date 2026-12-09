@@ -219,3 +219,8 @@ small { font-size: .78em; }
 .install-banner span { flex: 1; font-weight: 600; font-size: .9rem; }
 
 .welcome { border-color: var(--gold); } .welcome ul { padding-inline-start: 18px; margin: 6px 0; } .welcome a, .view a { color: var(--gold-ink); }
+
+.receipt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.receipt img { width: 84px; height: 112px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.receipt .rc-side { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.receipt .rc-file { font-size: .9rem; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; }

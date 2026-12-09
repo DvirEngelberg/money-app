@@ -93,7 +93,7 @@ function viewHome() {
       ${rows.map(r => `<button class="tx" data-edit="${r._t}:${r.id}">
         <span class="ci">${r._t === 'income' ? '💰' : catIcon(r.category)}</span>
         <span class="tx-b"><span class="tx-d">${esc(r.desc || r.category || r.type || 'ללא תיאור')}</span>
-        <span class="tx-m">${esc(r._t === 'income' ? r.type || 'הכנסה' : r.category || 'שונות')}${r.method ? ' · ' + esc(r.method) : ''}${r.oneTime ? ' · <span class="badge">חד-פעמי</span>' : ''}${r._dirty ? ' · <span class="mut" title="ממתין לסנכרון">⟳</span>' : ''}</span></span>
+        <span class="tx-m">${esc(r._t === 'income' ? r.type || 'הכנסה' : r.category || 'שונות')}${r.method ? ' · ' + esc(r.method) : ''}${r.oneTime ? ' · <span class="badge">חד-פעמי</span>' : ''}${r.receipt || (r._t === 'expenses' && Receipts.isPending(r.id)) ? ' · 🧾' : ''}${r._dirty ? ' · <span class="mut" title="ממתין לסנכרון">⟳</span>' : ''}</span></span>
         <b class="${r._t === 'income' ? 'pos' : ''}">${r._t === 'income' ? '+' : ''}${money(r.amount, true)}</b></button>`).join('')}</div>`).join('')
       : `<p class="empty">${s.exp.length + s.inc.length ? 'לא נמצאו פעולות' : 'עדיין אין פעולות בחודש הזה. לחצו על + כדי להוסיף.'}</p>`}
   </section>`;
@@ -326,6 +326,7 @@ function openEntry(table = 'expenses', row = null) {
   const isEdit = !!row;
   row = row || { date: todayISO(), method: localStorage.getItem('money.lastMethod') || 'אשראי' };
   let kind = table, catTouched = isEdit;
+  const rc = { blob: null, url: null, remove: false, local: null }; // מצב הקבלה בטופס
   const descs = [...new Set(Store.all('expenses').map(r => r.desc).filter(Boolean))].slice(-300);
   const html = () => `<h2>${isEdit ? 'עריכה' : 'הוספה'}</h2>
     ${isEdit ? '' : UI.chips('kind', [['expenses', 'הוצאה'], ['income', 'הכנסה']], kind, 'seg')}
@@ -336,16 +337,46 @@ function openEntry(table = 'expenses', row = null) {
       ${kind === 'expenses'
     ? `<div class="lbl">קטגוריה</div>${UI.chips('category', CATEGORIES.map(c => [c.name, `${c.icon} ${c.name}`]), row.category || '', 'grid')}
          <div class="lbl">אמצעי תשלום</div>${UI.chips('method', PAY_METHODS, row.method || '')}
-         <label class="row-check"><input type="checkbox" name="oneTime" ${row.oneTime ? 'checked' : ''}> הוצאה חד-פעמית (לא חלק מהשוטף)</label>`
+         <label class="row-check"><input type="checkbox" name="oneTime" ${row.oneTime ? 'checked' : ''}> הוצאה חד-פעמית (לא חלק מהשוטף)</label>
+         <div class="lbl">קבלה</div><div class="receipt" id="rcpt"></div>`
     : `<div class="lbl">סוג</div>${UI.chips('type', INCOME_TYPES, row.type || 'משכורת')}`}
       <label>תאריך<input type="date" name="date" value="${esc(row.date || todayISO())}" required></label>
       <label>הערה<input name="note" value="${esc(row.note || '')}"></label>
       <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>
         ${isEdit ? '<button class="btn danger" type="button" data-del>מחיקה</button>' : ''}<button class="btn ghost" type="button" data-close>ביטול</button></div>
     </form>`;
+  const drawRcpt = root => {
+    const box = $('#rcpt', root); if (!box) return;
+    const img = rc.url ? `<img src="${rc.url}" alt="תצוגה מקדימה של הקבלה">` : '';
+    if (rc.blob || rc.local) {
+      box.innerHTML = `${img || '<span class="rc-file">📄 קובץ קבלה</span>'}<div class="rc-side"><span class="mut small">${rc.blob ? 'תישמר בדרייב בשמירה' : 'ממתינה להעלאה לדרייב'}</span>
+        <button type="button" class="btn ghost sm" data-rc="remove">הסרה</button></div>`;
+    } else if (row.receipt && !rc.remove) {
+      box.innerHTML = `<a class="btn ghost sm" href="${esc(row.receipt)}" target="_blank" rel="noopener">🧾 פתיחת הקבלה</a>
+        <label class="btn ghost sm">החלפה<input type="file" accept="image/*,application/pdf" data-rc="pick" hidden></label>
+        <button type="button" class="btn ghost sm" data-rc="remove">הסרה</button>`;
+    } else {
+      box.innerHTML = `<label class="btn ghost sm">📷 צילום קבלה<input type="file" accept="image/*" capture="environment" data-rc="pick" hidden></label>
+        <label class="btn ghost sm">🖼️ מהגלריה / קובץ<input type="file" accept="image/*,application/pdf" data-rc="pick" hidden></label>`;
+    }
+    $$('[data-rc="pick"]', box).forEach(inp => inp.addEventListener('change', async () => {
+      const file = inp.files[0]; if (!file) return;
+      box.innerHTML = '<span class="mut small">מעבד תמונה...</span>';
+      rc.blob = await Receipts.compress(file); rc.remove = false;
+      if (rc.url) URL.revokeObjectURL(rc.url);
+      rc.url = rc.blob.type.startsWith('image/') ? URL.createObjectURL(rc.blob) : null;
+      drawRcpt(root);
+    }));
+    const rm = $('[data-rc="remove"]', box);
+    if (rm) rm.addEventListener('click', () => { rc.blob = null; rc.local = null; rc.remove = true; if (rc.url) URL.revokeObjectURL(rc.url); rc.url = null; drawRcpt(root); });
+  };
+  if (isEdit && table === 'expenses' && Receipts.isPending(row.id)) {
+    Receipts.get(row.id).then(it => { if (it && !rc.blob && !rc.remove) { rc.local = it; rc.url = it.type.startsWith('image/') ? URL.createObjectURL(it.blob) : null; drawRcpt($('#sheetBody')); } }).catch(() => { });
+  }
   const mount = root => {
     const f = $('#entry', root);
-    setTimeout(() => f.amount.focus(), 120);
+    drawRcpt(root);
+    if (!isEdit) setTimeout(() => f.amount.focus(), 120);
     UI.bindChips(root, (name, val) => {
       if (name === 'kind') { kind = val; row = { ...row, amount: f.amount.value, desc: f.desc.value, date: f.date.value }; $('#sheetBody').innerHTML = html(); mount($('#sheetBody')); }
       if (name === 'category') catTouched = true;
@@ -368,14 +399,20 @@ function openEntry(table = 'expenses', row = null) {
         out.method = UI.chipVal(root, 'method'); out.oneTime = f.oneTime.checked;
         if (out.method) localStorage.setItem('money.lastMethod', out.method);
       } else out.type = UI.chipVal(root, 'type') || 'אחר';
-      if (isEdit && table !== kind) Store.remove(table, row.id);
+      if (isEdit && table !== kind) { Store.remove(table, row.id); Receipts.del(row.id).catch(() => { }); delete out.id; out.receipt = ''; }
+      if (!out.id) out.id = uid();
+      if (kind === 'expenses') {
+        if (rc.remove) { out.receipt = ''; Receipts.del(out.id).catch(() => { }); }
+        if (rc.blob) { out.receipt = ''; Receipts.put(out.id, rc.blob).then(() => Drive.schedule(1500)).catch(e => UI.toast('שמירת הקבלה נכשלה: ' + e.message)); }
+      }
+      if (rc.url) URL.revokeObjectURL(rc.url);
       Store.put(kind, out);
       UI.closeSheet(); UI.toast(isEdit ? 'עודכן' : `נוסף: ${money(amount, true)}`);
       if (monthOf(out.date) !== State.month && !isEdit) State.month = monthOf(out.date);
       render();
     });
     const del = $('[data-del]', root);
-    if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק את הפעולה?')) { Store.remove(table, row.id); UI.closeSheet(); render(); } });
+    if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק את הפעולה?')) { Store.remove(table, row.id); Receipts.del(row.id).catch(() => { }); UI.closeSheet(); render(); } });
   };
   UI.openSheet(html(), mount);
 }

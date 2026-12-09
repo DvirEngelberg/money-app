@@ -114,10 +114,11 @@ const XL = {
         const v = r[k];
         if (types[i] === 'bool') return v ? 'כן' : '';
         if (types[i] === 'date' && v && /^\d{4}-\d{2}-\d{2}$/.test(v)) return { t: 'n', v: isoToExcelSerial(v), z: 'dd/mm/yyyy' };
+        if ((k === 'receipt' || k === 'link') && /^https?:\/\//.test(v || '')) return { t: 's', v, l: { Target: v, Tooltip: 'פתיחת הקבלה' } };
         return v === undefined ? '' : v;
       }));
       const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = keys.map((k, i) => ({ wch: k === 'id' ? 12 : types[i] === 'date' ? 12 : k === 'desc' || k === 'note' || k === 'name' ? 26 : 14 }));
+      ws['!cols'] = keys.map((k, i) => ({ wch: k === 'receipt' || k === 'link' ? 30 : k === 'id' ? 12 : types[i] === 'date' ? 12 : k === 'desc' || k === 'note' || k === 'name' ? 26 : 14 }));
       ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(aoa.length - 1, 1), c: keys.length - 1 } }) };
       XLSX.utils.book_append_sheet(wb, ws, TABLES[t].sheet);
     }

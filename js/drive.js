@@ -113,6 +113,13 @@ const Drive = {
     return (await this.api('/files?uploadType=multipart&fields=id,modifiedTime', { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body }, UPLOAD)).json();
   },
 
+  async uploadBlob(blob, name, folderId) {
+    const boundary = 'money' + uid();
+    const metaPart = JSON.stringify({ name, parents: [folderId] });
+    const body = new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metaPart}\r\n--${boundary}\r\nContent-Type: ${blob.type || 'application/octet-stream'}\r\n\r\n`, blob, `\r\n--${boundary}--`]);
+    return (await this.api('/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body }, UPLOAD)).json();
+  },
+
   /* חיבור ראשון – אחרי לחיצה */
   async connect() {
     if (!this.configured()) { UI.toast('חסר מזהה Google ב-config.js – ראו את מדריך ההתקנה'); return; }
@@ -134,7 +141,7 @@ const Drive = {
     if (tok && window.google && google.accounts) try { google.accounts.oauth2.revoke(tok); } catch (e) { }
     localStorage.removeItem(TOKEN_KEY);
     const m = Store.data.meta;
-    m.connected = false; m.fileId = null; m.folderId = null; m.email = null; m.lastSync = null;
+    m.connected = false; m.fileId = null; m.folderId = null; m.receiptsFolderId = null; m.email = null; m.lastSync = null;
     // הנתונים נשארים בטלפון; בחיבור הבא יתמזגו כחדשים
     for (const t of Object.keys(TABLES)) { Store.data.base[t] = {}; for (const r of Object.values(Store.data.tables[t])) { if (r._del) delete Store.data.tables[t][r.id]; else r._dirty = true; } }
     Store.save(); this.setStatus('local'); Store.emit('remote');
@@ -158,6 +165,8 @@ const Drive = {
         await this.requestToken(true);
       }
       const folderId = await this.ensureFolder();
+      try { const n = await Receipts.uploadPending(folderId); if (n) this.setStatus('syncing', `הועלו ${n} קבלות`); }
+      catch (e) { if (e.auth) throw e; console.warn('receipt upload failed', e); }
       const file = await this.findFile(folderId);
       let remote = {}, base = Store.data.base, forceUpload = !file;
       if (file) {
