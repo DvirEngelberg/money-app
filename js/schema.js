@@ -2,7 +2,7 @@
 'use strict';
 
 const APP = {
-  version: '1.0.1',
+  version: '1.0.2',
   folderName: 'הכסף שלי',
   fileName: 'הכסף שלי.xlsx',
 };

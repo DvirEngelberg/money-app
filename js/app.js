@@ -97,7 +97,13 @@ function viewHome() {
         <b class="${r._t === 'income' ? 'pos' : ''}">${r._t === 'income' ? '+' : ''}${money(r.amount, true)}</b></button>`).join('')}</div>`).join('')
       : `<p class="empty">${s.exp.length + s.inc.length ? 'לא נמצאו פעולות' : 'עדיין אין פעולות בחודש הזה. לחצו על + כדי להוסיף.'}</p>`}
   </section>`;
-  return monthNav() + hero + stats + cats + tx;
+  const welcome = !Store.all('expenses').length && !Store.all('income').length && !localStorage.getItem('money.welcomed') ? `<section class="card welcome">
+    <h3>ברוכים הבאים ל"הכסף שלי" 👋</h3>
+    <p>אפליקציה אישית למעקב הוצאות, הכנסות ותקציב חודשי. כל מה שמזינים נשמר בטלפון, ועובד גם בלי אינטרנט.</p>
+    <ul class="small"><li>לחצו על <b>+</b> כדי להוסיף הוצאה או הכנסה.</li><li>הגדירו תקציב חודשי כללי ותת-תקציב לכל קטגוריה.</li><li>גיבוי לקובץ אקסל בגוגל דרייב הוא אופציונלי, ומופעל מלשונית "עוד".</li></ul>
+    <p class="small"><a href="privacy.html">מדיניות פרטיות</a> · <a href="https://github.com/DvirEngelberg/money-app" target="_blank" rel="noopener">קוד המקור</a></p>
+    <button class="btn ghost sm" data-act="welcomed">הבנתי</button></section>` : '';
+  return welcome + monthNav() + hero + stats + cats + tx;
 }
 
 /* ================= ניתוח ================= */
@@ -205,7 +211,8 @@ function viewMore() {
        ${Drive.folderUrl() ? `<a class="btn ghost sm" href="${Drive.folderUrl()}" target="_blank" rel="noopener">פתח את התיקייה בדרייב</a>` : ''}
        <button class="btn ghost sm" data-act="disconnect">ניתוק</button></div>`
     : `<p class="mut small">הנתונים שמורים כרגע רק בטלפון. בחיבור לגוגל האפליקציה תיצור בדרייב תיקייה בשם "${APP.folderName}" עם קובץ האקסל, ותקבל גישה רק לה.</p>
-       <button class="btn primary" data-act="connect">התחברות עם Google</button>`;
+       <button class="btn primary" data-act="connect">גיבוי וסנכרון לגוגל דרייב</button>
+       <p class="mut small"><a href="privacy.html">מה האפליקציה עושה עם ההרשאה?</a></p>`;
   return `<section class="card"><h3>קבלות ואחריות</h3>
       ${UI.chips('docsFilter', [['all', 'הכל'], ['active', 'באחריות'], ['soon', 'פג בחודש הקרוב'], ...DOC_CATEGORIES.map(c => [c, c])], State.docsFilter, 'scroll')}
       ${flt.length ? `<ul class="plain clickable">${flt.map(d => {
@@ -274,6 +281,7 @@ function updateInstallBanner() {
 }
 
 const actions = {
+  welcomed() { localStorage.setItem('money.welcomed', '1'); render(); },
   async install() {
     if (!installEvt) { UI.toast('בתפריט ⋮ של כרום בחרו "הוספה למסך הבית"'); return; }
     installEvt.prompt(); const r = await installEvt.userChoice; installEvt = null; updateInstallBanner(); render();
