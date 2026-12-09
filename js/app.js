@@ -8,6 +8,7 @@ const State = {
   search: '',
   shopFilter: 'all',
   docsFilter: 'all',
+  sub: null, q: '', year: null, anMode: 'month', docFilter: 'all', docCat: '', cpUsed: false,
 };
 
 /* ================= ניווט ================= */
@@ -21,7 +22,7 @@ function render() {
   const v = $('#view');
   const views = { home: viewHome, analysis: viewAnalysis, assets: viewAssets, shopping: viewShopping, more: viewMore };
   v.innerHTML = views[State.tab]();
-  bindView(v);
+  bindView(v); bindExtra(v); updateBadge();
 }
 function monthNav() {
   const next = addMonths(State.month, 1);
@@ -93,7 +94,7 @@ function viewHome() {
       ${rows.map(r => `<button class="tx" data-edit="${r._t}:${r.id}">
         <span class="ci">${r._t === 'income' ? '💰' : catIcon(r.category)}</span>
         <span class="tx-b"><span class="tx-d">${esc(r.desc || r.category || r.type || 'ללא תיאור')}</span>
-        <span class="tx-m">${esc(r._t === 'income' ? r.type || 'הכנסה' : r.category || 'שונות')}${r.method ? ' · ' + esc(r.method) : ''}${r.oneTime ? ' · <span class="badge">חד-פעמי</span>' : ''}${r.receipt || (r._t === 'expenses' && Receipts.isPending(r.id)) ? ' · 🧾' : ''}${r._dirty ? ' · <span class="mut" title="ממתין לסנכרון">⟳</span>' : ''}</span></span>
+        <span class="tx-m">${esc(r._t === 'income' ? r.type || 'הכנסה' : r.category || 'שונות')}${r.method ? ' · ' + esc(r.method) : ''}${r.oneTime ? ' · <span class="badge">חד-פעמי</span>' : ''}${r.receipt || (r._t === 'expenses' && Receipts.isPending(Receipts.key('expenses', r.id))) ? ' · 🧾' : ''}${r._dirty ? ' · <span class="mut" title="ממתין לסנכרון">⟳</span>' : ''}</span></span>
         <b class="${r._t === 'income' ? 'pos' : ''}">${r._t === 'income' ? '+' : ''}${money(r.amount, true)}</b></button>`).join('')}</div>`).join('')
       : `<p class="empty">${s.exp.length + s.inc.length ? 'לא נמצאו פעולות' : 'עדיין אין פעולות בחודש הזה. לחצו על + כדי להוסיף.'}</p>`}
   </section>`;
@@ -103,11 +104,18 @@ function viewHome() {
     <ul class="small"><li>לחצו על <b>+</b> כדי להוסיף הוצאה או הכנסה.</li><li>הגדירו תקציב חודשי כללי ותת-תקציב לכל קטגוריה.</li><li>גיבוי לקובץ אקסל בגוגל דרייב הוא אופציונלי, ומופעל מלשונית "עוד".</li></ul>
     <p class="small"><a href="privacy.html">מדיניות פרטיות</a> · <a href="https://github.com/DvirEngelberg/money-app" target="_blank" rel="noopener">קוד המקור</a></p>
     <button class="btn ghost sm" data-act="welcomed">הבנתי</button></section>` : '';
-  return welcome + monthNav() + hero + stats + cats + tx;
+  const al = State.month === curMonth() ? Calc.alerts().filter(a => a.lvl !== 'info') : [];
+  const alertsHtml = al.length ? `<section class="card alerts"><div class="tx-head"><h3>🔔 התראות</h3>${al.length > 2 ? `<button class="link" data-goalerts>כל ה-${al.length}</button>` : ''}</div>${alertsList(al.slice(0, 2))}</section>` : '';
+  return welcome + monthNav() + alertsHtml + hero + stats + cats + tx;
 }
 
 /* ================= ניתוח ================= */
 function viewAnalysis() {
+  const modes = UI.chips('anMode', [['month', 'חודשי'], ['year', 'שנתי']], State.anMode, 'seg');
+  if (State.anMode === 'year') return modes + viewYearly();
+  return modes + viewAnalysisMonth() + forecastCard();
+}
+function viewAnalysisMonth() {
   const ser = Calc.series(State.month, 6);
   const withData = ser.filter(s => s.hasData);
   const withSalary = ser.filter(s => s.salary > 0);
@@ -199,29 +207,18 @@ function viewShopping() {
 }
 
 /* ================= עוד ================= */
-function viewMore() {
+function viewSyncSettings() {
   const m = Store.data.meta;
-  const docs = Store.all('docs').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  const today = todayISO(), soon = isoDate(new Date(Date.now() + 30 * 864e5));
-  const flt = docs.filter(d => State.docsFilter === 'all' || (State.docsFilter === 'active' ? d.warrantyEnd >= today : State.docsFilter === 'soon' ? d.warrantyEnd >= today && d.warrantyEnd <= soon : d.category === State.docsFilter));
   const syncBox = Drive.connected()
     ? `<p>מחובר כ-<b dir="ltr">${esc(m.email || '')}</b></p>
-       <p class="mut small">סנכרון אחרון: ${m.lastSync ? new Date(m.lastSync).toLocaleString('he-IL') : 'עדיין לא'} · ממתינים: ${Store.dirtyCount()}</p>
+       <p class="mut small">סנכרון אחרון: ${m.lastSync ? new Date(m.lastSync).toLocaleString('he-IL') : 'עדיין לא'} · ממתינים: ${Store.dirtyCount()}${(m.pendingReceipts || []).length ? ` · קבצים: ${(m.pendingReceipts || []).length}` : ''}</p>
        <div class="row-btns"><button class="btn primary sm" data-act="sync">סנכרן עכשיו</button>
        ${Drive.folderUrl() ? `<a class="btn ghost sm" href="${Drive.folderUrl()}" target="_blank" rel="noopener">פתח את התיקייה בדרייב</a>` : ''}
        <button class="btn ghost sm" data-act="disconnect">ניתוק</button></div>`
     : `<p class="mut small">הנתונים שמורים כרגע רק בטלפון. בחיבור לגוגל האפליקציה תיצור בדרייב תיקייה בשם "${APP.folderName}" עם קובץ האקסל, ותקבל גישה רק לה.</p>
        <button class="btn primary" data-act="connect">גיבוי וסנכרון לגוגל דרייב</button>
        <p class="mut small"><a href="privacy.html">מה האפליקציה עושה עם ההרשאה?</a></p>`;
-  return `<section class="card"><h3>קבלות ואחריות</h3>
-      ${UI.chips('docsFilter', [['all', 'הכל'], ['active', 'באחריות'], ['soon', 'פג בחודש הקרוב'], ...DOC_CATEGORIES.map(c => [c, c])], State.docsFilter, 'scroll')}
-      ${flt.length ? `<ul class="plain clickable">${flt.map(d => {
-        const st = !d.warrantyEnd ? '' : d.warrantyEnd < today ? '<small class="mut">האחריות הסתיימה</small>' : d.warrantyEnd <= soon ? `<small class="neg">אחריות עד ${fmtDate(d.warrantyEnd)} ⚠</small>` : `<small class="pos">באחריות עד ${fmtDate(d.warrantyEnd)}</small>`;
-        return `<li data-row="docs:${d.id}"><span>${esc(d.name)}<br><small class="mut">${esc(d.category || '')}${d.store ? ' · ' + esc(d.store) : ''}${d.date ? ' · ' + fmtDate(d.date) : ''}</small></span><b>${d.amount ? money(d.amount) : ''}<br>${st}</b></li>`;
-      }).join('')}</ul>` : '<p class="empty small">אין מסמכים.</p>'}
-      <button class="btn ghost sm" data-add="docs">+ קבלה / תעודת אחריות</button>
-      <p class="mut small">טיפ: את הקבלה עצמה (תמונה/PDF) אפשר לשמור בתיקיית האפליקציה בדרייב ולהדביק כאן את הקישור.</p></section>
-    ${isStandalone() ? '' : `<section class="card"><h3>התקנה כאפליקציה</h3>
+  return `    ${isStandalone() ? '' : `<section class="card"><h3>התקנה כאפליקציה</h3>
       ${installEvt ? '<button class="btn primary" data-act="install">📲 התקנת האפליקציה בטלפון</button>'
         : '<p class="mut small">בכרום: תפריט ⋮ ← "הוספה למסך הבית" / "התקנת אפליקציה". האפשרות לא קיימת בכרטיסיית גלישה בסתר (אינקוגניטו) ולא בדפדפן פנימי של אפליקציה אחרת.</p>'}</section>`}
     <section class="card"><h3>סנכרון עם Google Drive</h3>${syncBox}</section>
@@ -240,13 +237,17 @@ function bindView(v) {
   v.querySelectorAll('[data-cat]').forEach(li => li.addEventListener('click', () => { State.catFilter = State.catFilter === li.dataset.cat ? null : li.dataset.cat; render(); }));
   v.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => { const [t, id] = b.dataset.edit.split(':'); openEntry(t, Store.get(t, id)); }));
   v.querySelectorAll('[data-row]').forEach(li => li.addEventListener('click', () => {
-    const [t, id] = li.dataset.row.split(':'); const titles = { investments: 'נייר ערך', savings: 'חיסכון', mortgage: 'מסלול משכנתא', insurance: 'ביטוח', docs: 'קבלה / אחריות', shopping: 'פריט' };
+    const [t, id] = li.dataset.row.split(':'); const titles = { investments: 'נייר ערך', savings: 'חיסכון', mortgage: 'מסלול משכנתא', insurance: 'ביטוח', docs: 'מוצר / אחריות', shopping: 'פריט', documents: 'מסמך', coupons: 'קופון / שובר', goals: 'יעד', shifts: 'משמרת' };
     UI.editRow(t, Store.get(t, id), titles[t], render);
   }));
   v.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
-    const t = b.dataset.add; const titles = { investments: 'נייר ערך חדש', savings: 'חיסכון חדש', mortgage: 'מסלול משכנתא', insurance: 'ביטוח חדש', docs: 'קבלה / אחריות' };
-    UI.editRow(t, t === 'docs' ? { date: todayISO() } : t === 'investments' || t === 'savings' ? { valueDate: todayISO() } : {}, titles[t], render);
+    const t = b.dataset.add; const titles = { investments: 'נייר ערך חדש', savings: 'חיסכון חדש', mortgage: 'מסלול משכנתא', insurance: 'ביטוח חדש', docs: 'מוצר / אחריות', documents: 'מסמך חדש', coupons: 'קופון / שובר / גיפטקארד', goals: 'יעד חדש', shifts: 'משמרת חדשה' };
+    const lastShift = Store.all('shifts').sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+    const defaults = { docs: { date: todayISO() }, investments: { valueDate: todayISO() }, savings: { valueDate: todayISO() }, coupons: { type: 'קופון' }, goals: { kind: 'חיסכון', saved: 0 },
+      shifts: { date: State.month === curMonth() ? todayISO() : `${State.month}-01`, type: 'רגילה', start: lastShift ? lastShift.start : '09:00', end: lastShift ? lastShift.end : '17:00', breakMin: lastShift ? lastShift.breakMin : 30 } };
+    UI.editRow(t, defaults[t] || {}, titles[t], render);
   }));
+  const ga = $('[data-goalerts]', v); if (ga) ga.addEventListener('click', () => { State.sub = 'alerts'; go('more'); });
   const ts = $('#txSearch', v);
   if (ts) ts.addEventListener('input', () => { State.search = ts.value; clearTimeout(ts._t); ts._t = setTimeout(() => { const pos = ts.selectionStart; render(); const n = $('#txSearch'); n.focus(); n.setSelectionRange(pos, pos); }, 250); });
   v.querySelectorAll('.col[data-tip]').forEach(g => g.addEventListener('click', () => UI.tip(g, g.dataset.tip)));
@@ -326,7 +327,7 @@ function openEntry(table = 'expenses', row = null) {
   const isEdit = !!row;
   row = row || { date: todayISO(), method: localStorage.getItem('money.lastMethod') || 'אשראי' };
   let kind = table, catTouched = isEdit;
-  const rc = { blob: null, url: null, remove: false, local: null }; // מצב הקבלה בטופס
+  let rc = null; // מצב הקבלה בטופס
   const descs = [...new Set(Store.all('expenses').map(r => r.desc).filter(Boolean))].slice(-300);
   const html = () => `<h2>${isEdit ? 'עריכה' : 'הוספה'}</h2>
     ${isEdit ? '' : UI.chips('kind', [['expenses', 'הוצאה'], ['income', 'הכנסה']], kind, 'seg')}
@@ -345,37 +346,10 @@ function openEntry(table = 'expenses', row = null) {
       <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>
         ${isEdit ? '<button class="btn danger" type="button" data-del>מחיקה</button>' : ''}<button class="btn ghost" type="button" data-close>ביטול</button></div>
     </form>`;
-  const drawRcpt = root => {
-    const box = $('#rcpt', root); if (!box) return;
-    const img = rc.url ? `<img src="${rc.url}" alt="תצוגה מקדימה של הקבלה">` : '';
-    if (rc.blob || rc.local) {
-      box.innerHTML = `${img || '<span class="rc-file">📄 קובץ קבלה</span>'}<div class="rc-side"><span class="mut small">${rc.blob ? 'תישמר בדרייב בשמירה' : 'ממתינה להעלאה לדרייב'}</span>
-        <button type="button" class="btn ghost sm" data-rc="remove">הסרה</button></div>`;
-    } else if (row.receipt && !rc.remove) {
-      box.innerHTML = `<a class="btn ghost sm" href="${esc(row.receipt)}" target="_blank" rel="noopener">🧾 פתיחת הקבלה</a>
-        <label class="btn ghost sm">החלפה<input type="file" accept="image/*,application/pdf" data-rc="pick" hidden></label>
-        <button type="button" class="btn ghost sm" data-rc="remove">הסרה</button>`;
-    } else {
-      box.innerHTML = `<label class="btn ghost sm">📷 צילום קבלה<input type="file" accept="image/*" capture="environment" data-rc="pick" hidden></label>
-        <label class="btn ghost sm">🖼️ מהגלריה / קובץ<input type="file" accept="image/*,application/pdf" data-rc="pick" hidden></label>`;
-    }
-    $$('[data-rc="pick"]', box).forEach(inp => inp.addEventListener('change', async () => {
-      const file = inp.files[0]; if (!file) return;
-      box.innerHTML = '<span class="mut small">מעבד תמונה...</span>';
-      rc.blob = await Receipts.compress(file); rc.remove = false;
-      if (rc.url) URL.revokeObjectURL(rc.url);
-      rc.url = rc.blob.type.startsWith('image/') ? URL.createObjectURL(rc.blob) : null;
-      drawRcpt(root);
-    }));
-    const rm = $('[data-rc="remove"]', box);
-    if (rm) rm.addEventListener('click', () => { rc.blob = null; rc.local = null; rc.remove = true; if (rc.url) URL.revokeObjectURL(rc.url); rc.url = null; drawRcpt(root); });
-  };
-  if (isEdit && table === 'expenses' && Receipts.isPending(row.id)) {
-    Receipts.get(row.id).then(it => { if (it && !rc.blob && !rc.remove) { rc.local = it; rc.url = it.type.startsWith('image/') ? URL.createObjectURL(it.blob) : null; drawRcpt($('#sheetBody')); } }).catch(() => { });
-  }
   const mount = root => {
     const f = $('#entry', root);
-    drawRcpt(root);
+    const rbox = $('#rcpt', root);
+    if (rbox) { const prev = rc; rc = attachWidget(rbox, { link: row.receipt, key: row.id ? Receipts.key('expenses', row.id) : null }); if (prev && (prev.blob || prev.remove)) { Object.assign(rc, { blob: prev.blob, url: prev.url, remove: prev.remove }); rc.redraw(); } }
     if (!isEdit) setTimeout(() => f.amount.focus(), 120);
     UI.bindChips(root, (name, val) => {
       if (name === 'kind') { kind = val; row = { ...row, amount: f.amount.value, desc: f.desc.value, date: f.date.value }; $('#sheetBody').innerHTML = html(); mount($('#sheetBody')); }
@@ -399,20 +373,16 @@ function openEntry(table = 'expenses', row = null) {
         out.method = UI.chipVal(root, 'method'); out.oneTime = f.oneTime.checked;
         if (out.method) localStorage.setItem('money.lastMethod', out.method);
       } else out.type = UI.chipVal(root, 'type') || 'אחר';
-      if (isEdit && table !== kind) { Store.remove(table, row.id); Receipts.del(row.id).catch(() => { }); delete out.id; out.receipt = ''; }
+      if (isEdit && table !== kind) { Store.remove(table, row.id); Receipts.del(Receipts.key(table, row.id)).catch(() => { }); delete out.id; out.receipt = ''; }
       if (!out.id) out.id = uid();
-      if (kind === 'expenses') {
-        if (rc.remove) { out.receipt = ''; Receipts.del(out.id).catch(() => { }); }
-        if (rc.blob) { out.receipt = ''; Receipts.put(out.id, rc.blob).then(() => Drive.schedule(1500)).catch(e => UI.toast('שמירת הקבלה נכשלה: ' + e.message)); }
-      }
-      if (rc.url) URL.revokeObjectURL(rc.url);
+      if (kind === 'expenses') commitAttach(rc, 'expenses', out);
       Store.put(kind, out);
       UI.closeSheet(); UI.toast(isEdit ? 'עודכן' : `נוסף: ${money(amount, true)}`);
       if (monthOf(out.date) !== State.month && !isEdit) State.month = monthOf(out.date);
       render();
     });
     const del = $('[data-del]', root);
-    if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק את הפעולה?')) { Store.remove(table, row.id); Receipts.del(row.id).catch(() => { }); UI.closeSheet(); render(); } });
+    if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק את הפעולה?')) { Store.remove(table, row.id); Receipts.del(Receipts.key(table, row.id)).catch(() => { }); UI.closeSheet(); render(); } });
   };
   UI.openSheet(html(), mount);
 }
@@ -452,6 +422,11 @@ function openBudget(mk) {
 }
 
 /* ================= סנכרון, נושא, אתחול ================= */
+function updateBadge() {
+  const n = Calc.alerts().filter(a => a.lvl !== 'info').length, b = $('.tabs [data-tab="more"]');
+  let el = $('.tab-badge', b); if (!n) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('i'); el.className = 'tab-badge'; b.appendChild(el); } el.textContent = n;
+}
 function updatePill() {
   const p = $('#syncPill'), labels = {
     local: 'מקומי בלבד', idle: 'מחובר', syncing: 'מסנכרן...', offline: 'מצב אופליין', auth: 'לחצו לסנכרון', error: 'שגיאת סנכרון',
@@ -477,7 +452,7 @@ function init() {
     if (reason === 'local') Drive.schedule(3000);
     if (reason === 'remote' && $('#sheetWrap').hidden) render();
   });
-  $$('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
+  $$('.tabs button').forEach(b => b.addEventListener('click', () => { if (b.dataset.tab === 'more' || State.tab !== b.dataset.tab) State.sub = null; go(b.dataset.tab); }));
   $('#fab').addEventListener('click', () => openEntry('expenses'));
   $('#syncPill').addEventListener('click', () => { if (Drive.connected()) Drive.sync({ interactive: true }); else go('more'); });
   $('#themeBtn').addEventListener('click', () => {

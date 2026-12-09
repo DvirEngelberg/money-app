@@ -56,16 +56,21 @@ const UI = {
   },
 
   /* טופס גנרי לטבלאות נכסים / מסמכים */
-  OPTIONS: { 'savings.type': SAVINGS_TYPES, 'insurance.type': INSURANCE_TYPES, 'docs.category': DOC_CATEGORIES },
+  OPTIONS: { 'savings.type': SAVINGS_TYPES, 'insurance.type': INSURANCE_TYPES, 'docs.category': DOC_CATEGORIES,
+    'documents.category': DOCUMENT_CATEGORIES, 'coupons.type': COUPON_TYPES, 'goals.kind': GOAL_KINDS, 'shifts.type': SHIFT_TYPES },
+  HIDE: { shopping: ['bought'], coupons: ['used'], goals: ['done'] },
   editRow(table, row, title, after) {
     row = row || {};
-    const f = TABLES[table].fields.filter(([k]) => !(table === 'shopping' && k === 'bought'));
+    const hide = this.HIDE[table] || [];
+    const f = TABLES[table].fields.filter(([k]) => !hide.includes(k));
+    let att = null;
     const html = `<h2>${title}</h2><form class="form" id="gform">
       ${f.map(([k, label, type]) => {
         const v = row[k] ?? ''; const opts = this.OPTIONS[`${table}.${k}`];
         if (opts) return `<label>${label}<select name="${k}"><option value=""></option>${opts.map(o => `<option${o === v ? ' selected' : ''}>${o}</option>`).join('')}</select></label>`;
         if (type === 'bool') return `<label class="row-check"><input type="checkbox" name="${k}"${v ? ' checked' : ''}> ${label}</label>`;
-        const it = type === 'num' ? 'type="text" inputmode="decimal"' : type === 'date' ? 'type="date"' : k === 'link' ? 'type="url"' : 'type="text"';
+        if (type === 'file') return `<div class="lbl">${label}</div><div class="receipt" data-attach="${k}"></div>`;
+        const it = type === 'num' ? 'type="text" inputmode="decimal"' : type === 'date' ? 'type="date"' : type === 'time' ? 'type="time"' : k === 'link' ? 'type="url"' : 'type="text"';
         return `<label>${label}<input ${it} name="${k}" value="${esc(v)}"></label>`;
       }).join('')}
       <div class="form-actions">
@@ -74,14 +79,18 @@ const UI = {
         <button class="btn ghost" type="button" data-close>ביטול</button>
       </div></form>`;
     this.openSheet(html, root => {
+      const ab = $('[data-attach]', root);
+      if (ab) att = attachWidget(ab, { link: row[ab.dataset.attach], key: row.id ? Receipts.key(table, row.id) : null, label: table === 'coupons' ? 'תמונה' : table === 'documents' ? 'סריקה' : 'קבלה' });
       $('#gform', root).addEventListener('submit', e => {
         e.preventDefault();
         const fd = new FormData(e.target), out = { ...row };
-        f.forEach(([k, , type]) => { out[k] = type === 'bool' ? fd.get(k) === 'on' : (fd.get(k) || '').toString(); });
+        f.forEach(([k, , type]) => { if (type === 'file') return; out[k] = type === 'bool' ? fd.get(k) === 'on' : (fd.get(k) || '').toString(); });
+        if (!out.id) out.id = uid();
+        if (att) commitAttach(att, table, out);
         Store.put(table, out); this.closeSheet(); after && after(); this.toast('נשמר');
       });
       const del = $('[data-del]', root);
-      if (del) del.addEventListener('click', () => { if (this.confirm('למחוק את הרשומה?')) { Store.remove(table, row.id); this.closeSheet(); after && after(); } });
+      if (del) del.addEventListener('click', () => { if (this.confirm('למחוק את הרשומה?')) { Store.remove(table, row.id); Receipts.del(Receipts.key(table, row.id)).catch(() => { }); this.closeSheet(); after && after(); } });
     });
   },
 };
@@ -101,7 +110,7 @@ function barChart(series) {
     const tip = `<b>${monthLabel(s.m)}</b><br>הכנסות ${money(s.inc)}<br>הוצאות ${money(s.exp)}<br>יתרה ${money(s.inc - s.exp)}`;
     return `<g class="col" data-tip="${esc(tip)}"><rect class="hit" x="${cx - gw / 2}" y="0" width="${gw}" height="${H}"/>
       ${mk(s.inc, cx + 1, 's-inc')}${mk(s.exp, cx - bw - 1, 's-exp')}
-      <text x="${cx}" y="${H - 6}" class="axis" text-anchor="middle">${monthLabel(s.m, true)}</text></g>`;
+      <text x="${cx}" y="${H - 6}" class="axis" text-anchor="middle">${series.length > 7 ? HEB_MONTHS[Number(s.m.slice(5)) - 1].slice(0, 3) + '׳' : monthLabel(s.m, true)}</text></g>`;
   }).join('');
   return `<div class="chart"><div class="legend"><span><i class="k s-inc"></i>הכנסות</span><span><i class="k s-exp"></i>הוצאות</span></div>
     <svg viewBox="0 0 ${W} ${H}" direction="ltr" style="direction:ltr" role="img" aria-label="הכנסות מול הוצאות בחצי השנה האחרונה">${grid}${bars}</svg></div>`;

@@ -224,3 +224,23 @@ small { font-size: .78em; }
 .receipt img { width: 84px; height: 112px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
 .receipt .rc-side { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .receipt .rc-file { font-size: .9rem; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; }
+
+/* מרכז "עוד" */
+.hub { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.hub-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: right; padding: 14px; border-radius: 18px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow); min-height: 112px; }
+.hub-card.wide { grid-column: 1 / -1; min-height: 0; flex-direction: row; align-items: center; gap: 10px; }
+.hub-card .hc-i { font-size: 1.6rem; } .hub-card b { font-size: .95rem; } .hub-card small { font-size: .76rem; }
+.hub-card .hc-b { position: absolute; top: 10px; left: 10px; background: var(--gold-soft); color: var(--gold-ink); border-radius: 99px; padding: 1px 8px; font-size: .76rem; font-weight: 700; }
+.sub-head { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; } .sub-head h2 { margin: 0; font-size: 1.15rem; }
+.alerts-l { list-style: none; margin: 0; padding: 0; }
+.alerts-l li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border-radius: 12px; margin-bottom: 6px; cursor: pointer; font-size: .9rem; background: var(--card2); }
+.alerts-l li.al-bad { background: var(--bad-soft); } .alerts-l li.al-warn { background: var(--gold-soft); }
+.tab-badge { position: absolute; top: 2px; left: calc(50% - 22px); min-width: 18px; height: 18px; border-radius: 99px; background: var(--bad); color: #fff; font-size: .68rem; font-style: normal; display: grid; place-items: center; padding: 0 4px; }
+.tabs button { position: relative; }
+.coupon, .goal { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 10px; background: var(--card2); }
+.coupon.dead, .goal.dead { opacity: .6; }
+.cp-top { display: flex; justify-content: space-between; gap: 10px; cursor: pointer; margin-bottom: 8px; }
+.cp-bal { font-weight: 800; font-size: 1.1rem; white-space: nowrap; text-align: left; }
+.cp-code { margin: 8px 0 0; } .cp-code code { display: inline-block; padding: 6px 10px; border-radius: 8px; background: var(--card3); font-size: .95rem; letter-spacing: .04em; }
+.masked { cursor: pointer; text-decoration: underline dotted; }
+.res-h { font-size: .9rem; margin: 12px 0 4px; color: var(--ink2); }

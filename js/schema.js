@@ -2,7 +2,7 @@
 'use strict';
 
 const APP = {
-  version: '1.1.1',
+  version: '1.2.0',
   folderName: 'הכסף שלי',
   fileName: 'הכסף שלי.xlsx',
 };
@@ -20,7 +20,7 @@ const TABLES = {
       ['method', 'אמצעי תשלום', 'str'],
       ['oneTime', 'חד-פעמי', 'bool'],
       ['note', 'הערה', 'str'],
-      ['receipt', 'קבלה', 'str'],
+      ['receipt', 'קבלה', 'file'],
     ],
   },
   income: {
@@ -101,8 +101,67 @@ const TABLES = {
       ['date', 'תאריך רכישה', 'date'],
       ['amount', 'סכום', 'num'],
       ['warrantyEnd', 'אחריות עד', 'date'],
-      ['link', 'קישור לקבלה', 'str'],
+      ['link', 'קישור לקבלה', 'file'],
       ['note', 'הערה', 'str'],
+    ],
+  },
+  documents: {
+    sheet: 'מסמכים ותוקפים',
+    fields: [
+      ['name', 'שם המסמך', 'str'],
+      ['category', 'קטגוריה', 'str'],
+      ['person', 'שיוך (של מי)', 'str'],
+      ['number', 'מספר מסמך', 'str'],
+      ['expiry', 'תוקף עד', 'date'],
+      ['sensitive', 'רגיש', 'bool'],
+      ['file', 'קובץ', 'file'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  coupons: {
+    sheet: 'קופונים ושוברים',
+    fields: [
+      ['name', 'רשת / שם', 'str'],
+      ['type', 'סוג', 'str'],
+      ['balance', 'יתרה', 'num'],
+      ['original', 'סכום מקורי', 'num'],
+      ['code', 'קוד', 'str'],
+      ['link', 'קישור למימוש', 'str'],
+      ['expiry', 'תוקף עד', 'date'],
+      ['used', 'נוצל', 'bool'],
+      ['file', 'תמונה', 'file'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  goals: {
+    sheet: 'יעדים ורכישות',
+    fields: [
+      ['name', 'שם היעד', 'str'],
+      ['kind', 'סוג', 'str'],
+      ['target', 'סכום יעד', 'num'],
+      ['saved', 'נחסך עד כה', 'num'],
+      ['due', 'תאריך יעד', 'date'],
+      ['done', 'הושג', 'bool'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  shifts: {
+    sheet: 'משמרות',
+    fields: [
+      ['date', 'תאריך', 'date'],
+      ['start', 'כניסה', 'time'],
+      ['end', 'יציאה', 'time'],
+      ['breakMin', 'הפסקה (דקות)', 'num'],
+      ['type', 'סוג משמרת', 'str'],
+      ['rate', 'שכר לשעה (אם שונה)', 'num'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  settings: {
+    sheet: 'הגדרות',
+    fields: [
+      ['key', 'מפתח', 'str'],
+      ['value', 'ערך', 'str'],
     ],
   },
 };
@@ -131,6 +190,23 @@ const CATEGORIES = [
 const HOUSING_CATEGORY = 'דיור';
 const CAT_BY_NAME = Object.fromEntries(CATEGORIES.map(c => [c.name, c]));
 const catIcon = n => (CAT_BY_NAME[n] || CAT_BY_NAME['שונות']).icon;
+
+const DOCUMENT_CATEGORIES = ['תעודות זהות ודרכונים', 'רישיונות', 'רכב', 'ביטוחים', 'בריאות', 'לימודים ותעודות', 'עבודה', 'בית ונכס', 'פיננסי', 'אחר'];
+const COUPON_TYPES = ['קופון', 'שובר', 'גיפטקארד', 'תו קנייה', 'זיכוי בחנות', 'הטבה'];
+const GOAL_KINDS = ['חיסכון', 'רכישה', 'חופשה', 'קרן חירום', 'אחר'];
+const SHIFT_TYPES = ['רגילה', 'שישי', 'שבת', 'חג', 'לילה'];
+/* קבצים מצורפים: איזה שדה, ובאיזו תת-תיקייה בדרייב */
+const FILE_FIELDS = { expenses: 'receipt', documents: 'file', coupons: 'file', docs: 'link' };
+const FILE_FOLDERS = { expenses: 'קבלות', documents: 'מסמכים', coupons: 'קופונים', docs: 'אחריות וקבלות' };
+
+/* מס ושכר 2026 – הערכה בלבד (רשות המסים / ביטוח לאומי, ינואר 2026) */
+const TAX_2026 = {
+  brackets: [[7010, 0.10], [10060, 0.14], [19000, 0.20], [25100, 0.31], [46690, 0.35], [Infinity, 0.47]],
+  surtaxFrom: 60130, surtax: 0.03,
+  creditPoint: 242,
+  niReducedCap: 7703, niReduced: 0.0427, niFull: 0.1217, niMax: 51910,
+};
+const SALARY_DEFAULTS = { hourlyWage: 40, creditPoints: 2.25, regHours: 8, pensionPct: 6, studyFundPct: 0, travelPerDay: 0, bankBalance: '' };
 
 const INCOME_TYPES = ['משכורת', 'החזר', 'מתנה', 'עבודה נוספת', 'אחר'];
 const PAY_METHODS = ['אשראי', 'מזומן', 'ביט / פייבוקס', 'העברה', 'הוראת קבע'];
@@ -198,8 +274,15 @@ function normNum(v) {
   return isFinite(n) ? Math.round(n * 100) / 100 : '';
 }
 function normBool(v) { if (typeof v === 'boolean') return v; const s = String(v ?? '').trim().toLowerCase(); return ['כן', 'v', '✓', '✔', 'true', '1', 'x', 'yes'].includes(s); }
+function normTime(v) {
+  if (v === null || v === undefined || v === '') return '';
+  if (typeof v === 'number' && isFinite(v)) { const m = Math.round((v % 1) * 1440); return `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`; }
+  const m = String(v).trim().match(/^(\d{1,2})[:.](\d{2})/);
+  return m ? `${pad(m[1])}:${m[2]}` : String(v).trim();
+}
 function normField(type, v) {
   switch (type) {
+    case 'time': return normTime(v);
     case 'date': return normDate(v);
     case 'num': return normNum(v);
     case 'bool': return normBool(v);
@@ -211,6 +294,14 @@ function normRow(table, raw) {
   for (const [k, , t] of TABLES[table].fields) out[k] = normField(t, raw[k]);
   out.updatedAt = raw.updatedAt ? String(raw.updatedAt) : '';
   if (table === 'budgets' && !out.id) out.id = `${out.month}|${out.category}`;
+  if (table === 'settings' && !out.id) out.id = out.key;
   return out;
 }
 function rowHash(table, r) { return JSON.stringify([r.id, ...TABLES[table].fields.map(([k]) => r[k]), r.updatedAt || '']); }
+
+/* הגדרות שמסתנכרנות (גיליון "הגדרות") */
+const Settings = {
+  get(key) { const r = Store.get('settings', key); const d = SALARY_DEFAULTS[key]; if (!r || r.value === '') return d; const n = Number(r.value); return typeof d === 'number' || d === '' ? (isFinite(n) ? n : d) : r.value; },
+  set(key, value) { Store.put('settings', { id: key, key, value: String(value ?? '') }); },
+};
+const daysUntil = iso => iso ? Math.round((new Date(iso + 'T00:00:00') - new Date(todayISO() + 'T00:00:00')) / 864e5) : null;
