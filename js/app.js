@@ -334,11 +334,11 @@ function openEntry(table = 'expenses', row = null) {
       <input class="amount" name="amount" inputmode="decimal" placeholder="₪0" value="${esc(row.amount ?? '')}" aria-label="סכום" required>
       <label>תיאור<input name="desc" list="descList" value="${esc(row.desc || '')}" autocomplete="off" placeholder="${kind === 'expenses' ? 'למשל: סופר, דלק, ארנונה' : 'למשל: משכורת דצמבר'}"></label>
       <datalist id="descList">${descs.map(d => `<option value="${esc(d)}">`).join('')}</datalist>
+      ${kind === 'expenses' ? '<div class="receipt" id="rcpt"></div>' : ''}
       ${kind === 'expenses'
     ? `<div class="lbl">קטגוריה</div>${UI.chips('category', CATEGORIES.map(c => [c.name, `${c.icon} ${c.name}`]), row.category || '', 'grid')}
          <div class="lbl">אמצעי תשלום</div>${UI.chips('method', PAY_METHODS, row.method || '')}
-         <label class="row-check"><input type="checkbox" name="oneTime" ${row.oneTime ? 'checked' : ''}> הוצאה חד-פעמית (לא חלק מהשוטף)</label>
-         <div class="lbl">קבלה</div><div class="receipt" id="rcpt"></div>`
+         <label class="row-check"><input type="checkbox" name="oneTime" ${row.oneTime ? 'checked' : ''}> הוצאה חד-פעמית (לא חלק מהשוטף)</label>`
     : `<div class="lbl">סוג</div>${UI.chips('type', INCOME_TYPES, row.type || 'משכורת')}`}
       <label>תאריך<input type="date" name="date" value="${esc(row.date || todayISO())}" required></label>
       <label>הערה<input name="note" value="${esc(row.note || '')}"></label>
