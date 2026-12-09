@@ -2,7 +2,7 @@
 'use strict';
 
 const APP = {
-  version: '1.5.0',
+  version: '1.6.0',
   folderName: 'הכסף שלי',
   fileName: 'הכסף שלי.xlsx',
 };
@@ -157,6 +157,21 @@ const TABLES = {
       ['note', 'הערה', 'str'],
     ],
   },
+  classes: {
+    sheet: 'מערכת שעות',
+    fields: [
+      ['name', 'קורס', 'str'],
+      ['kind', 'סוג', 'str'],
+      ['semester', 'סמסטר', 'str'],
+      ['day', 'יום', 'str'],
+      ['start', 'התחלה', 'time'],
+      ['end', 'סיום', 'time'],
+      ['dates', 'תאריכים מסוימים (במקום כל שבוע)', 'str'],
+      ['lecturer', 'מרצה', 'str'],
+      ['location', 'מיקום', 'str'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
   settings: {
     sheet: 'הגדרות',
     fields: [
@@ -218,7 +233,12 @@ const TAX_2026 = {
   creditPoint: 242,
   niReducedCap: 7703, niReduced: 0.0427, niFull: 0.1217, niMax: 51910,
 };
-const SALARY_DEFAULTS = { hourlyWage: 40, creditPoints: 2.25, regHours: 8, pensionPct: 6, studyFundPct: 0, travelPerDay: 0, bankBalance: '' };
+const CLASS_KINDS = ['הרצאה', 'תרגול', 'מעבדה', 'מפגש', 'סיור', 'אחר'];
+const SEMESTERS = ['א', 'ב', 'קיץ'];
+const WEEKDAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
+const SALARY_DEFAULTS = { hourlyWage: 40, creditPoints: 2.25, regHours: 8, pensionPct: 6, studyFundPct: 0, travelPerDay: 0, bankBalance: '',
+  semA_start: '', semA_end: '', semB_start: '', semB_end: '', semS_start: '', semS_end: '', noClass: '',
+  cal_docs: '1', cal_coupons: '1', cal_payments: '1', cal_goals: '1', cal_warranty: '1', cal_shifts: '1', cal_classes: '1' };
 
 const INCOME_TYPES = ['משכורת', 'החזר', 'מתנה', 'עבודה נוספת', 'אחר'];
 const PAY_METHODS = ['אשראי', 'מזומן', 'ביט / פייבוקס', 'העברה', 'הוראת קבע'];
@@ -313,7 +333,13 @@ function rowHash(table, r) { return JSON.stringify([r.id, ...TABLES[table].field
 
 /* הגדרות שמסתנכרנות (גיליון "הגדרות") */
 const Settings = {
-  get(key) { const r = Store.get('settings', key); const d = SALARY_DEFAULTS[key]; if (!r || r.value === '') return d; const n = Number(r.value); return typeof d === 'number' || d === '' ? (isFinite(n) ? n : d) : r.value; },
+  get(key) {
+    const r = Store.get('settings', key), d = SALARY_DEFAULTS[key];
+    if (!r || r.value === '') return d;
+    if (typeof d === 'number') { const n = Number(r.value); return isFinite(n) ? n : d; }
+    if (d === '' && /^-?\d+(\.\d+)?$/.test(r.value)) return Number(r.value);
+    return r.value;
+  },
   set(key, value) { Store.put('settings', { id: key, key, value: String(value ?? '') }); },
 };
 const daysUntil = iso => iso ? Math.round((new Date(iso + 'T00:00:00') - new Date(todayISO() + 'T00:00:00')) / 864e5) : null;

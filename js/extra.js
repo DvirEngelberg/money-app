@@ -121,6 +121,7 @@ const SUBS = {
   salary: { icon: '🧮', title: 'מחשבון שכר ומשמרות', view: () => viewSalary() },
   warranty: { icon: '🧾', title: 'אחריות וקבלות', view: () => viewWarranty() },
   search: { icon: '🔍', title: 'חיפוש כללי', view: () => viewSearch() },
+  calendar: { icon: '📅', title: 'יומן ומערכת שעות', view: () => viewCalendar() },
   alerts: { icon: '🔔', title: 'התראות', view: () => viewAlerts() },
   settings: { icon: '⚙️', title: 'סנכרון והגדרות', view: () => viewSyncSettings() },
 };
@@ -144,6 +145,7 @@ function viewMore() {
       ${card('goals', 'חיסכון ורכישות מתוכננות', goals.length || '')}
       ${card('salary', 'משמרות והערכת נטו', sal.rows.length ? money(sal.net) : '')}
       ${card('warranty', 'קבלות ותוקף אחריות', Store.all('docs').length || '')}
+      ${card('calendar', 'סנכרון ליומן Google + לימודים', Cal.enabled() ? (Cal.granted() ? '✓' : '!') : '')}
       ${card('alerts', 'תקציב, תוקפים ויעדים', al.length || '')}
       ${card('settings', 'גיבוי לדרייב, מראה, ייצוא', '', true)}
     </div>`;
@@ -400,3 +402,76 @@ Object.assign(actions, {
     if (v === null) return; Settings.set('bankBalance', normNum(v)); render();
   },
 });
+
+/* ================= יומן ומערכת שעות ================= */
+/* מופעים של שיעורים בטווח תאריכים (לבדיקת התנגשויות) */
+function classOccurrences(from, to) {
+  const out = [], skip = noClassDates();
+  for (const c of Store.all('classes')) {
+    if (!c.start || !c.end) continue;
+    const dates = String(c.dates || '').split(/[,\s;]+/).map(x => normDate(x)).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x));
+    if (dates.length) { dates.filter(d => d >= from && d <= to).forEach(d => out.push({ c, d })); continue; }
+    const rng = semesterRange(c.semester), wd = WD[String(c.day || '').replace(/['׳]/g, '').trim()];
+    if (!rng || wd == null) continue;
+    for (let d = rng[0] > from ? rng[0] : from; d <= to && d <= rng[1]; d = addDays(d, 1)) if (weekday(d) === wd && !skip.has(d)) out.push({ c, d });
+  }
+  return out;
+}
+function conflicts(days = 60) {
+  const from = todayISO(), to = addDays(from, days);
+  const items = classOccurrences(from, to).map(({ c, d }) => ({ d, a: toMin(c.start), b: toMin(c.end), t: c.name }))
+    .concat(Store.all('shifts').filter(s => s.date >= from && s.date <= to && s.start && s.end).map(s => {
+      const a = toMin(s.start); let b = toMin(s.end); if (b <= a) b = 1440; return { d: s.date, a, b, t: 'משמרת' };
+    }));
+  const res = [];
+  items.sort((x, y) => x.d.localeCompare(y.d) || x.a - y.a);
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length && items[j].d === items[i].d; j++) {
+    if (items[j].a < items[i].b && items[j].t !== items[i].t) res.push([items[i], items[j]]);
+  }
+  return res;
+}
+function viewCalendar() {
+  const hm = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+  let status;
+  if (!Drive.connected()) status = '<p class="mut small">קודם צריך לחבר גיבוי לגוגל דרייב (ב"סנכרון והגדרות").</p>';
+  else if (!Cal.enabled()) status = `<p class="small">האפליקציה תיצור ביומן Google שלך שני יומנים נפרדים, ותקבל גישה <b>רק אליהם</b>:</p>
+      <ul class="small"><li><b>הכסף שלי – תזכורות</b>: תוקף מסמכים, קופונים, תשלומים קבועים, יעדים, אחריות ומשמרות – עם התראה.</li><li><b>מערכת שעות</b>: השיעורים שלך – בלי התראות.</li></ul>
+      <button class="btn primary" data-act="calOn">הפעלת סנכרון ליומן</button>`;
+  else if (!Cal.granted()) status = `<p class="small neg">צריך לאשר לאפליקציה גישה ליומנים שהיא יוצרת.</p><button class="btn primary" data-act="calGrant">אישור גישה ליומן</button>`;
+  else status = `<p class="small">✓ מסונכרן. ${esc(Cal.msg || '')}${Cal.status === 'error' ? ' <span class="neg">שגיאה בסנכרון היומן</span>' : ''}</p>
+      <div class="set-row"><span class="small">מה נכנס ליומן:</span></div>
+      <div class="chips">${[['docs', 'מסמכים'], ['coupons', 'קופונים'], ['payments', 'תשלומים קבועים'], ['goals', 'יעדים'], ['warranty', 'אחריות'], ['shifts', 'משמרות'], ['classes', 'מערכת שעות']]
+        .map(([k, l]) => `<button class="chip${Settings.get('cal_' + k) !== '0' && Settings.get('cal_' + k) !== 0 ? ' on' : ''}" data-caltog="${k}">${l}</button>`).join('')}</div>
+      <div class="row-btns"><button class="btn ghost sm" data-act="sync">סנכרון עכשיו</button><a class="btn ghost sm" href="https://calendar.google.com/" target="_blank" rel="noopener">פתיחת היומן</a><button class="btn ghost sm" data-act="calOff">כיבוי</button></div>`;
+  const cf = conflicts(60);
+  const cfHtml = Store.all('classes').length ? `<section class="card"><h3>התנגשויות ב-60 הימים הקרובים</h3>${cf.length
+    ? `<ul class="plain">${cf.slice(0, 20).map(([x, y]) => `<li><span>⚠️ ${fmtDate(x.d)} – ${esc(x.t)} (${hm(x.a)}–${hm(x.b)}) מול ${esc(y.t)} (${hm(y.a)}–${hm(y.b)})</span></li>`).join('')}</ul>`
+    : '<p class="mut small">אין התנגשויות בין שיעורים למשמרות. 👌</p>'}</section>` : '';
+  const order = d => WEEKDAYS.indexOf(String(d || '').replace(/['׳]/g, ''));
+  const bySem = {};
+  Store.all('classes').forEach(c => (bySem[c.semester || 'א'] = bySem[c.semester || 'א'] || []).push(c));
+  const list = Object.keys(bySem).sort().map(sem => `<h3 class="res-h">סמסטר ${esc(sem)}</h3><ul class="plain clickable">${bySem[sem]
+    .sort((a, b) => (order(a.day) - order(b.day)) || String(a.start).localeCompare(String(b.start)) || String(a.dates || '').localeCompare(String(b.dates || '')))
+    .map(c => `<li data-row="classes:${c.id}"><span>${c.dates ? '📌' : `יום ${esc(c.day)}׳`} · ${esc(c.start)}–${esc(c.end)} · <b>${esc(c.name)}</b>${c.kind && c.kind !== 'הרצאה' ? ` <span class="badge">${esc(c.kind)}</span>` : ''}<br><small class="mut">${esc([c.lecturer, c.dates ? 'בתאריכים: ' + c.dates.split(/[,\s]+/).filter(Boolean).map(fmtDate).join(', ') : ''].filter(Boolean).join(' · '))}</small></span></li>`).join('')}</ul>`).join('');
+  const dates = [['semA_start', 'תחילת סמסטר א׳'], ['semA_end', 'סיום סמסטר א׳'], ['semB_start', 'תחילת סמסטר ב׳'], ['semB_end', 'סיום סמסטר ב׳']];
+  return `<section class="card"><h3>📅 סנכרון ליומן Google</h3>${status}</section>${cfHtml}
+    <section class="card"><div class="tx-head"><h3>מערכת שעות</h3><button class="btn primary sm" data-add="classes">+ שיעור</button></div>
+      ${list || '<p class="empty small">אין עדיין שיעורים.</p>'}
+      <p class="mut small">שיעור שבועי חוזר כל שבוע לאורך הסמסטר, חוץ מימים ללא לימודים. שיעור עם "תאריכים מסוימים" נכנס רק בתאריכים האלה.</p></section>
+    <section class="card"><h3>תאריכי סמסטר וימים ללא לימודים</h3><form class="form" id="semForm"><div class="bud-grid">
+      ${dates.map(([k, l]) => `<label><span>${l}</span><input type="date" name="${k}" value="${esc(Settings.get(k))}"></label>`).join('')}</div>
+      <label>ימים ללא לימודים (תאריך או טווח, מופרדים בפסיק)<textarea name="noClass" rows="3" placeholder="2026-12-04..2026-12-07, 2026-12-20">${esc(Settings.get('noClass'))}</textarea></label>
+      <button class="btn ghost sm" type="submit">שמירה</button></form></section>`;
+}
+Object.assign(actions, {
+  calOn() { Settings.set('cal_enabled', '1'); Drive.wantCal = true; Drive.sync({ interactive: true }).then(() => render()); render(); },
+  calGrant() { Drive.wantCal = true; localStorage.removeItem(TOKEN_KEY); Drive.sync({ interactive: true }).then(() => render()); },
+  calOff() { if (UI.confirm('לכבות את הסנכרון ליומן? האירועים שכבר נוצרו יישארו ביומן (אפשר למחוק את היומנים מתוך Google Calendar).')) { Settings.set('cal_enabled', ''); render(); } },
+});
+const _bindExtraCal = bindExtra;
+bindExtra = function (v) {
+  _bindExtraCal(v);
+  v.querySelectorAll('[data-caltog]').forEach(b => b.addEventListener('click', () => { const k = 'cal_' + b.dataset.caltog; Settings.set(k, Settings.get(k) === '0' || Settings.get(k) === 0 ? '1' : '0'); render(); Drive.schedule(1500); }));
+  const sf = $('#semForm', v);
+  if (sf) sf.addEventListener('submit', e => { e.preventDefault(); [...new FormData(sf)].forEach(([k, val]) => { if (String(Settings.get(k)) !== String(val)) Settings.set(k, val); }); UI.toast('נשמר'); render(); });
+};

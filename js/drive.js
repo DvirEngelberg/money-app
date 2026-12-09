@@ -43,11 +43,12 @@ const Drive = {
     return new Promise((resolve, reject) => {
       const client = google.accounts.oauth2.initTokenClient({
         client_id: CONFIG.GOOGLE_CLIENT_ID,
-        scope: SCOPE,
+        scope: Settings.get('cal_enabled') === '1' || this.wantCal ? `${SCOPE} ${CAL_SCOPE}` : SCOPE,
+        include_granted_scopes: true,
         hint: Store.data.meta.email || undefined,
         callback: (resp) => {
           if (resp.error) return reject(new Error(resp.error));
-          localStorage.setItem(TOKEN_KEY, JSON.stringify({ access: resp.access_token, exp: Date.now() + (resp.expires_in || 3600) * 1000 }));
+          localStorage.setItem(TOKEN_KEY, JSON.stringify({ access: resp.access_token, exp: Date.now() + (resp.expires_in || 3600) * 1000, scope: resp.scope || '' }));
           resolve(resp.access_token);
         },
         error_callback: (err) => reject(new Error(err && err.type === 'popup_closed' ? 'החלון נסגר' : (err && err.type) || 'auth_error')),
@@ -202,6 +203,7 @@ const Drive = {
         if (n) console.log(`organized ${n} files`);
         await Receipts.monthlyBackup(folderId, Store.data.meta.fileId);
       } catch (e) { if (e.auth) throw e; console.warn('organize/backup failed', e); }
+      try { await Cal.sync(); } catch (e) { if (e.auth) throw e; Cal.status = 'error'; Cal.msg = e.message; console.warn('calendar sync failed', e); }
       this.setStatus('ok');
       Store.emit('remote');
     } catch (e) {

@@ -57,7 +57,8 @@ const UI = {
 
   /* טופס גנרי לטבלאות נכסים / מסמכים */
   OPTIONS: { 'savings.type': SAVINGS_TYPES, 'insurance.type': INSURANCE_TYPES, 'docs.category': DOC_CATEGORIES,
-    'documents.category': DOCUMENT_CATEGORIES, 'coupons.type': COUPON_TYPES, 'goals.kind': GOAL_KINDS, 'shifts.type': SHIFT_TYPES },
+    'documents.category': DOCUMENT_CATEGORIES, 'coupons.type': COUPON_TYPES, 'goals.kind': GOAL_KINDS, 'shifts.type': SHIFT_TYPES,
+    'classes.kind': CLASS_KINDS, 'classes.semester': SEMESTERS, 'classes.day': WEEKDAYS },
   HIDE: { shopping: ['bought'], coupons: ['used'], goals: ['done'] },
   editRow(table, row, title, after) {
     row = row || {};
