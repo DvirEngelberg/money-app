@@ -345,6 +345,7 @@ function openEntry(table = 'expenses', row = null) {
       <label>הערה<input name="note" value="${esc(row.note || '')}"></label>
       <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>
         ${isEdit ? '<button class="btn danger" type="button" data-del>מחיקה</button>' : ''}<button class="btn ghost" type="button" data-close>ביטול</button></div>
+      ${isEdit && table === 'expenses' ? '<button class="btn ghost sm split-btn" type="button" data-split>✂️ פיצול ההוצאה (למשל: חלק מהקנייה הוא ציוד לבית)</button>' : ''}
     </form>`;
   const mount = root => {
     const f = $('#entry', root);
@@ -381,10 +382,44 @@ function openEntry(table = 'expenses', row = null) {
       if (monthOf(out.date) !== State.month && !isEdit) State.month = monthOf(out.date);
       render();
     });
+    const sp = $('[data-split]', root);
+    if (sp) sp.addEventListener('click', () => openSplit(Store.get('expenses', row.id)));
     const del = $('[data-del]', root);
     if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק את הפעולה?')) { Store.remove(table, row.id); Receipts.del(Receipts.key(table, row.id)).catch(() => { }); UI.closeSheet(); render(); } });
   };
   UI.openSheet(html(), mount);
+}
+
+/* ================= פיצול הוצאה ================= */
+function openSplit(row) {
+  if (!row) return;
+  const total = Number(row.amount) || 0;
+  const html = `<h2>✂️ פיצול הוצאה</h2>
+    <p class="mut">${esc(row.desc || row.category)} · ${fmtDate(row.date)} · סה"כ <b>${money(total, true)}</b></p>
+    <form class="form" id="splitForm">
+      <label>כמה מתוך הסכום להעביר לחלק נפרד?<input class="amount" name="amt" inputmode="decimal" placeholder="₪0"></label>
+      <p class="small" id="splitLeft"></p>
+      <label>תיאור לחלק החדש<input name="desc" placeholder="למשל: סט סירים, צלחות"></label>
+      <div class="lbl">קטגוריה לחלק החדש</div>${UI.chips('category', CATEGORIES.map(c => [c.name, `${c.icon} ${c.name}`]), 'ציוד לבית', 'grid')}
+      <label class="row-check"><input type="checkbox" name="oneTime" checked> חד-פעמי (לא חלק מהמחייה השוטפת)</label>
+      <div class="form-actions"><button class="btn primary" type="submit">פיצול</button><button class="btn ghost" type="button" data-close>ביטול</button></div>
+    </form>
+    <p class="mut small">ההוצאה המקורית תקטן בסכום הזה, וייווצר חלק חדש באותו תאריך, עם אותו אמצעי תשלום ואותה קבלה. אפשר לפצל שוב כמה פעמים שצריך.</p>`;
+  UI.openSheet(html, root => {
+    const f = $('#splitForm', root); UI.bindChips(root);
+    const upd = () => { const a = Number(normNum(f.amt.value)) || 0; $('#splitLeft', root).innerHTML = a ? (a < total ? `ב"${esc(row.desc || row.category)}" יישארו <b>${money(total - a, true)}</b>` : '<span class="neg">הסכום חייב להיות קטן מסכום ההוצאה</span>') : ''; };
+    f.amt.addEventListener('input', upd); setTimeout(() => f.amt.focus(), 100);
+    f.desc.addEventListener('input', () => { const c = guessCategory(f.desc.value); if (c) $$('[data-chips="category"] .chip', root).forEach(ch => ch.classList.toggle('on', ch.dataset.val === c)); });
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const a = Math.round((Number(normNum(f.amt.value)) || 0) * 100) / 100;
+      if (!(a > 0 && a < total)) { UI.toast('נא להזין סכום קטן מסכום ההוצאה'); return; }
+      Store.put('expenses', { ...row, amount: Math.round((total - a) * 100) / 100 });
+      Store.put('expenses', { date: row.date, amount: a, desc: f.desc.value.trim() || `חלק מ-${row.desc || row.category}`, category: UI.chipVal(root, 'category') || 'שונות',
+        method: row.method, oneTime: f.oneTime.checked, receipt: row.receipt || '', note: `פוצל מ-${row.desc || row.category} (${money(total, true)})` });
+      UI.closeSheet(); UI.toast(`פוצל: ${money(a, true)} הועבר לחלק נפרד`); render();
+    });
+  });
 }
 
 /* ================= תקציב ================= */
