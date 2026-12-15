@@ -375,3 +375,9 @@ small { font-size: .78em; }
 .day-label h2 { font-size: 1.35rem; font-weight: 800; }
 .day-label input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .today-head p { margin-top: 4px; }
+
+/* מצב הצגה – טשטוש סכומים */
+html.blur .mb { filter: blur(7px); user-select: none; -webkit-user-select: none; }
+html.blur svg .mb { filter: none; opacity: 0; }
+html.blur input.amount, html.blur .u-in input, html.blur .cp-amt, html.blur .sh-l input, html.blur .v-val { filter: blur(7px); }
+#blurBtn.on { background: var(--gold-soft); border-color: var(--gold); }
