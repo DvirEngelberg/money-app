@@ -23,6 +23,15 @@ const Drive = {
     try { const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null'); if (t && t.exp > Date.now() + 60e3) return t.access; } catch (e) { }
     return null;
   },
+  /* הקובץ נכתב בגרסה חדשה יותר – לא נוגעים בו. מנסים לטעון את הגרסה החדשה פעם אחת */
+  needsUpdate() {
+    this.setStatus('error', 'יש גרסה חדשה של האפליקציה – סגרו ופתחו אותה מחדש');
+    const k = 'money.updReload';
+    if (Date.now() - Number(sessionStorage.getItem(k) || 0) > 60000) {
+      sessionStorage.setItem(k, Date.now());
+      (navigator.serviceWorker ? navigator.serviceWorker.getRegistration().then(r => r && r.update()) : Promise.resolve()).catch(() => { }).finally(() => setTimeout(() => location.reload(), 800));
+    }
+  },
   setStatus(s, msg) { this.status = s; this.statusMsg = msg || ''; Store.emit('status'); },
 
   loadGis() {
@@ -169,19 +178,20 @@ const Drive = {
       try { const n = await Receipts.uploadPending(folderId); if (n) this.setStatus('syncing', `הועלו ${n} קבלות`); }
       catch (e) { if (e.auth) throw e; console.warn('receipt upload failed', e); }
       const file = await this.findFile(folderId);
-      let remote = {}, base = Store.data.base, forceUpload = !file;
+      let remote = {}, base = Store.data.base, forceUpload = !file, extra = [];
       if (file) {
         const buf = await (await this.api(`/files/${file.id}?alt=media`)).arrayBuffer();
         const parsed = XL.parse(buf);
         if (!parsed.foundSheets) throw new Error('הקובץ בדרייב לא במבנה הצפוי – הסנכרון נעצר כדי לא לדרוס אותו');
-        remote = parsed.tables; forceUpload = parsed.hadMissingIds;
+        if (parsed.schema > APP.schema) { this.needsUpdate(); return; }
+        remote = parsed.tables; forceUpload = parsed.hadMissingIds; extra = parsed.extra;
       } else {
         base = {}; // קובץ חדש – לא למחוק שום דבר מקומי
       }
       const snapshot = JSON.parse(JSON.stringify(Store.data.tables));
       const { merged, newBase, remoteNeedsUpdate } = mergeTables(snapshot, remote, base);
       if (remoteNeedsUpdate || forceUpload) {
-        const out = XL.build(merged);
+        const out = XL.build(merged, extra);
         const r = await this.upload(out, file && file.id, folderId);
         Store.data.meta.fileId = r.id;
       }

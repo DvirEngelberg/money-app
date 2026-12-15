@@ -2,7 +2,8 @@
 'use strict';
 
 const APP = {
-  version: '1.9.0',
+  version: '1.9.1',
+  schema: 1, // גרסת מבנה הקובץ. גרסה ישנה לא תעלה קובץ שנכתב במבנה חדש יותר
   folderName: 'הכסף שלי',
   fileName: 'הכסף שלי.xlsx',
 };

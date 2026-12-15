@@ -61,7 +61,11 @@ const XL = {
   /* קריאת הקובץ -> { tables:{t:{id:row}}, hadMissingIds } */
   parse(buf) {
     const wb = XLSX.read(buf, { type: 'array', cellDates: false });
-    const res = { tables: {}, hadMissingIds: false, foundSheets: 0 };
+    const res = { tables: {}, hadMissingIds: false, foundSheets: 0, schema: 0, extra: [] };
+    const known = new Set([...Object.values(TABLES).map(t => t.sheet), 'הסבר', 'סיכום חודשי']);
+    const hs = wb.Sheets['הסבר'];
+    if (hs) for (const row of XLSX.utils.sheet_to_json(hs, { header: 1, defval: '' })) if (String(row[0]).trim() === 'גרסת מבנה') res.schema = Number(row[1]) || 0;
+    for (const n of wb.SheetNames) if (!known.has(n)) res.extra.push([n, wb.Sheets[n]]); // גיליונות שלא מוכרים לגרסה הזו – נשמרים כמו שהם
     for (const t of Object.keys(TABLES)) {
       res.tables[t] = {};
       const ws = wb.Sheets[TABLES[t].sheet];
@@ -87,7 +91,7 @@ const XL = {
     return res;
   },
 
-  build(tables) {
+  build(tables, extra = []) {
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: true }] };
     // גיליון הסבר
@@ -102,6 +106,8 @@ const XL = {
       ['• הגיליון "סיכום חודשי" נבנה מחדש בכל סנכרון – אין טעם לערוך אותו.'],
       ['• תיקיות בדרייב: קבלות/שנה/חודש, מסמכים/קטגוריה, קופונים, אחריות, גיבויים (עותק חודשי של הקובץ). האפליקציה מסדרת אותן לבד.'],
       ['• אין לשנות שמות גיליונות או כותרות עמודות.'],
+      [],
+      ['גרסת מבנה', APP.schema],
     ];
     const hws = XLSX.utils.aoa_to_sheet(help); hws['!cols'] = [{ wch: 90 }];
     XLSX.utils.book_append_sheet(wb, hws, 'הסבר');
@@ -124,6 +130,7 @@ const XL = {
       XLSX.utils.book_append_sheet(wb, ws, TABLES[t].sheet);
     }
     XLSX.utils.book_append_sheet(wb, this.summarySheet(tables), 'סיכום חודשי');
+    for (const [n, ws] of extra) if (!wb.Sheets[n]) XLSX.utils.book_append_sheet(wb, ws, n);
     return XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
   },
 
