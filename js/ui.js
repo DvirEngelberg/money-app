@@ -48,6 +48,29 @@ const UI = {
       onPick && onPick(g.dataset.chips, b.dataset.val);
     }));
   },
+  /* בחירה מרובה: צ'יפים שנדלקים/נכבים + תחום חופשי. הערך נשמר כ-"א, ב, ג" */
+  multi(name, options, value) {
+    const sel = splitList(value), all = [...new Set([...options, ...sel])];
+    return `<div class="chips multi" data-multi="${name}">${all.map(o => `<button type="button" class="chip${sel.includes(o) ? ' on' : ''}" data-val="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+      <input class="multi-add" data-multi-add="${name}" placeholder="+ תחום אחר (Enter להוספה)">`;
+  },
+  bindMulti(root) {
+    $$('[data-multi]', root).forEach(g => g.addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) b.classList.toggle('on'); }));
+    $$('[data-multi-add]', root).forEach(inp => inp.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return; e.preventDefault();
+      const v = inp.value.trim(); if (!v) return;
+      const g = $(`[data-multi="${inp.dataset.multiAdd}"]`, root);
+      let b = [...$$('.chip', g)].find(c => c.dataset.val === v);
+      if (!b) { g.insertAdjacentHTML('beforeend', `<button type="button" class="chip on" data-val="${esc(v)}">${esc(v)}</button>`); } else b.classList.add('on');
+      inp.value = '';
+    }));
+  },
+  multiVal(root, name) {
+    const vals = [...$$(`[data-multi="${name}"] .chip.on`, root)].map(b => b.dataset.val);
+    const inp = $(`[data-multi-add="${name}"]`, root); if (inp && inp.value.trim()) vals.push(inp.value.trim());
+    return [...new Set(vals)].join(', ');
+  },
+  MULTI: {},
   chipVal(root, name) { const b = $(`[data-chips="${name}"] .chip.on`, root); return b ? b.dataset.val : ''; },
 
   bar(ratio, cls = '') {
@@ -68,6 +91,8 @@ const UI = {
     const html = `<h2>${title}</h2><form class="form" id="gform">
       ${f.map(([k, label, type]) => {
         const v = row[k] ?? ''; const opts = this.OPTIONS[`${table}.${k}`];
+        const mo = this.MULTI[`${table}.${k}`];
+        if (mo) return `<div class="lbl">${label} <small class="mut">(אפשר לבחור כמה)</small></div>${this.multi(k, mo, v)}`;
         if (opts) return `<label>${label}<select name="${k}"><option value=""></option>${opts.map(o => `<option${o === v ? ' selected' : ''}>${o}</option>`).join('')}</select></label>`;
         if (type === 'bool') return `<label class="row-check"><input type="checkbox" name="${k}"${v ? ' checked' : ''}> ${label}</label>`;
         if (type === 'file') return `<div class="lbl">${label}</div><div class="receipt" data-attach="${k}"></div>`;
@@ -81,11 +106,12 @@ const UI = {
       </div></form>`;
     this.openSheet(html, root => {
       const ab = $('[data-attach]', root);
+      this.bindMulti(root);
       if (ab) att = attachWidget(ab, { link: row[ab.dataset.attach], key: row.id ? Receipts.key(table, row.id) : null, label: table === 'coupons' ? 'תמונה' : table === 'documents' ? 'סריקה' : 'קבלה' });
       $('#gform', root).addEventListener('submit', e => {
         e.preventDefault();
         const fd = new FormData(e.target), out = { ...row };
-        f.forEach(([k, , type]) => { if (type === 'file') return; out[k] = type === 'bool' ? fd.get(k) === 'on' : (fd.get(k) || '').toString(); });
+        f.forEach(([k, , type]) => { if (type === 'file') return; if (this.MULTI[`${table}.${k}`]) { out[k] = this.multiVal(root, k); return; } out[k] = type === 'bool' ? fd.get(k) === 'on' : (fd.get(k) || '').toString(); });
         if (!out.id) out.id = uid();
         if (att) commitAttach(att, table, out);
         Store.put(table, out); this.closeSheet(); after && after(); this.toast('נשמר');

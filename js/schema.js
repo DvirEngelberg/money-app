@@ -2,7 +2,7 @@
 'use strict';
 
 const APP = {
-  version: '1.8.2',
+  version: '1.9.0',
   folderName: 'הכסף שלי',
   fileName: 'הכסף שלי.xlsx',
 };
@@ -165,6 +165,7 @@ const TABLES = {
       ['series', 'סדרה', 'str'],
       ['volume', 'מספר בסדרה', 'num'],
       ['status', 'סטטוס קריאה', 'str'],
+      ['genres', 'תחומים', 'str'],
       ['cover', 'תמונת כריכה', 'file'],
       ['note', 'הערה', 'str'],
     ],
@@ -260,6 +261,8 @@ const TAX_2026 = {
   niReducedCap: 7703, niReduced: 0.0427, niFull: 0.1217, niMax: 51910,
 };
 const READ_STATUS = ['קראתי', 'רוצה לקרוא'];
+const GENRES = ['קודש', 'הגות ופילוסופיה', 'רומן', 'מתח', 'פנטזיה', 'מד"ב', 'היסטוריה', 'ביוגרפיה', 'עיון', 'מדע', 'רפואה', 'שירה', 'הומור', 'קומיקס', 'ילדים', 'נוער'];
+const splitList = s => String(s || '').split(/\s*[,،]\s*/).map(x => x.trim()).filter(Boolean);
 const CLASS_KINDS = ['הרצאה', 'תרגול', 'מעבדה', 'מפגש', 'סיור', 'אחר'];
 const SEMESTERS = ['א', 'ב', 'קיץ'];
 const WEEKDAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];

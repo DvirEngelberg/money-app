@@ -7,12 +7,15 @@ const Books = {
   byTitle(t) { const k = String(t || '').trim().toLowerCase(); return Store.all('books').find(b => b.title.trim().toLowerCase() === k); },
   label(b) { return b.series && b.volume ? `${b.title}` : b.title; },
   overdue() { const t = todayISO(); return Store.all('loans').filter(l => !l.returned && l.remindDate && l.remindDate <= t); },
+  genres: b => splitList(b.genres),
+  tags: list => list.length ? `<span class="genre-tags">${list.map(g => `<span class="gtag">${esc(g)}</span>`).join('')}</span>` : '',
   statusBadge(b) { return b.status === 'קראתי' ? ' <span class="badge ok">✓ קראתי</span>' : b.status === 'רוצה לקרוא' ? ' <span class="badge">🔖 רוצה לקרוא</span>' : ''; },
 };
 
 SUBS.books = { icon: '📚', title: 'ספרים והשאלות', view: () => viewBooks() };
 UI.HIDE.loans = ['bookId', 'dir'];
 UI.OPTIONS['books.status'] = READ_STATUS;
+UI.MULTI['books.genres'] = GENRES;
 
 function viewBooks() {
   const mode = State.bookMode || 'loans';
@@ -42,27 +45,33 @@ function viewLibrary() {
   let books = Store.all('books');
   const rf = State.readF || 'all';
   if (rf !== 'all') books = books.filter(b => rf === 'none' ? !b.status : b.status === rf);
-  if (q) books = books.filter(b => `${b.title} ${b.author} ${b.series}`.toLowerCase().includes(q));
+  const gf = State.genreF || [];
+  if (gf.length) books = books.filter(b => { const g = Books.genres(b); return gf.every(x => g.includes(x)); });
+  if (q) books = books.filter(b => `${b.title} ${b.author} ${b.series} ${b.genres || ''}`.toLowerCase().includes(q));
   const groups = {}, singles = [];
   books.forEach(b => b.series ? (groups[b.series] = groups[b.series] || []).push(b) : singles.push(b));
   const bookLi = b => {
     const loan = Books.activeLoan(b.id);
-    return `<li><span data-row="books:${b.id}">${b.cover ? '🖼️ ' : ''}${b.series && b.volume ? `<small class="mut">${b.volume}.</small> ` : ''}<b>${esc(b.title)}</b>${Books.statusBadge(b)}${b.author && !b.series ? `<br><small class="mut">${esc(b.author)}</small>` : ''}</span>
+    return `<li><span data-row="books:${b.id}">${b.cover ? '🖼️ ' : ''}${b.series && b.volume ? `<small class="mut">${b.volume}.</small> ` : ''}<b>${esc(b.title)}</b>${Books.statusBadge(b)}${b.author && !b.series ? `<br><small class="mut">${esc(b.author)}</small>` : ''}${!b.series ? Books.tags(Books.genres(b)) : ''}</span>
       ${loan ? `<small class="neg">מושאל ל${esc(loan.borrower || '?')}</small>` : `<button class="btn ghost sm" data-lend="${b.id}">השאלה</button>`}</li>`;
   };
   const series = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'he')).map(name => {
     const list = groups[name].sort((a, b) => (Number(a.volume) || 0) - (Number(b.volume) || 0));
-    const out = list.filter(b => Books.activeLoan(b.id)).length, read = list.filter(b => b.status === 'קראתי').length, open = State.openSeries === name || !!q || rf !== 'all';
-    return `<div class="series"><button class="series-h" data-series="${esc(name)}"><span>${open ? '▾' : '▸'} 📚 <b>${esc(name)}</b> <small class="mut">${esc(list[0].author || '')}</small></span>
-      <small class="mut">${list.length} ספרים${read ? ` · ${read} נקראו` : ''}${out ? ` · ${out} מושאלים` : ''}</small></button>${open ? `<ul class="plain books-l">${list.map(bookLi).join('')}</ul>` : ''}</div>`;
+    const out = list.filter(b => Books.activeLoan(b.id)).length, read = list.filter(b => b.status === 'קראתי').length, open = State.openSeries === name || !!q || rf !== 'all' || gf.length > 0;
+    const sg = [...new Set(list.flatMap(Books.genres))];
+    return `<div class="series"><button class="series-h" data-series="${esc(name)}"><span>${open ? '▾' : '▸'} 📚 <b>${esc(name)}</b> <small class="mut">${esc(list[0].author || '')}</small>${Books.tags(sg)}</span>
+      <small class="mut">${list.length} ספרים${read ? ` · ${read} נקראו` : ''}${out ? ` · ${out} מושאלים` : ''}</small></button>${open ? `<ul class="plain books-l">${list.map(bookLi).join('')}</ul><div class="series-tools"><button class="btn ghost sm" data-sgenre="${esc(name)}">🏷️ ${sg.length ? 'עריכת תחומים' : 'סיווג לפי תחום'}</button></div>` : ''}</div>`;
   }).join('');
   const all = Store.all('books');
   return `<form class="card add-line" id="bookSearch"><input name="q" type="search" placeholder="🔍 חיפוש ספר, סופר או סדרה" value="${esc(State.bookQ || '')}"></form>
     <section class="card"><div class="tx-head"><h3>הספרייה שלי</h3><div class="row-btns" style="margin:0"><button class="btn ghost sm" data-act="newSeries">+ סדרה</button><button class="btn primary sm" data-add="books">+ ספר</button></div></div>
       ${UI.chips('readF', [['all', 'הכל'], ['קראתי', `✓ קראתי (${all.filter(b => b.status === 'קראתי').length})`], ['רוצה לקרוא', `🔖 רוצה לקרוא (${all.filter(b => b.status === 'רוצה לקרוא').length})`], ['none', 'בלי סטטוס']], rf, 'scroll')}
+      ${(() => { const cnt = {}; all.forEach(b => Books.genres(b).forEach(g => cnt[g] = (cnt[g] || 0) + 1));
+        const used = Object.keys(cnt).sort((a, b) => (gf.includes(b) - gf.includes(a)) || cnt[b] - cnt[a]);
+        return used.length ? `<div class="lbl genre-hint">🏷️ סינון לפי תחום <small class="mut">(אפשר לבחור כמה)</small></div><div class="chips scroll">${used.map(g => `<button type="button" class="chip${gf.includes(g) ? ' on' : ''}" data-gf="${esc(g)}">${esc(g)} (${cnt[g]})</button>`).join('')}${gf.length ? '<button type="button" class="chip" data-gf="">✕ ניקוי</button>' : ''}</div>` : ''; })()}
       <p class="mut small">${all.length} ספרים · ${all.filter(b => Books.activeLoan(b.id)).length} מושאלים · ${Object.keys(groups).length} סדרות</p>
       ${series}${singles.length ? `<ul class="plain books-l">${singles.sort((a, b) => a.title.localeCompare(b.title, 'he')).map(bookLi).join('')}</ul>` : ''}
-      ${!books.length ? `<p class="empty small">${q ? 'לא נמצאו ספרים.' : 'הספרייה ריקה. אפשר להוסיף ספר בודד, או סדרה שלמה בבת אחת.'}</p>` : ''}</section>`;
+      ${!books.length ? `<p class="empty small">${q || gf.length ? 'לא נמצאו ספרים.' : 'הספרייה ריקה. אפשר להוסיף ספר בודד, או סדרה שלמה בבת אחת.'}</p>` : ''}</section>`;
 }
 
 /* השאלה חדשה – בחירת ספר מהספרייה או הקלדת שם חדש */
@@ -122,11 +131,12 @@ function openSeries() {
     <label>סופר/ת<input name="author" placeholder="למשל: ג'יי קיי רולינג"></label>
     <label>כמה ספרים יש לך מהסדרה?<input name="count" inputmode="numeric" value="3"></label>
     <div class="lbl">סטטוס קריאה לכל הסדרה</div>${UI.chips('sStatus', [['', 'בלי'], ['קראתי', '✓ קראתי'], ['רוצה לקרוא', '🔖 רוצה לקרוא']], '')}
+    <div class="lbl">תחומים <small class="mut">(אפשר לבחור כמה)</small></div>${UI.multi('sGenres', GENRES, '')}
     <label>שמות הספרים (לא חובה – שורה לכל ספר, לפי הסדר)<textarea name="titles" rows="6" placeholder="הארי פוטר ואבן החכמים&#10;הארי פוטר וחדר הסודות&#10;..."></textarea></label>
     <div class="form-actions"><button class="btn primary" type="submit">הוספה</button><button class="btn ghost" type="button" data-close>ביטול</button></div></form>
     <p class="mut small">אם לא תכתוב שמות, הספרים ייקראו "שם הסדרה 1", "שם הסדרה 2"... ואפשר לשנות כל אחד אחר כך.</p>`;
   UI.openSheet(html, root => {
-    const f = $('#seriesForm', root); setTimeout(() => f.series.focus(), 100); UI.bindChips(root);
+    const f = $('#seriesForm', root); setTimeout(() => f.series.focus(), 100); UI.bindChips(root); UI.bindMulti(root);
     f.titles.addEventListener('input', () => { const n = f.titles.value.split('\n').filter(x => x.trim()).length; if (n) f.count.value = n; });
     f.addEventListener('submit', e => {
       e.preventDefault();
@@ -135,8 +145,26 @@ function openSeries() {
       const n = Math.min(100, Math.max(names.length, Number(f.count.value) || 0));
       if (!series || !n) return UI.toast('נא למלא שם סדרה ומספר ספרים');
       const start = Math.max(0, ...Store.all('books').filter(b => b.series === series).map(b => Number(b.volume) || 0));
-      for (let i = 0; i < n; i++) Store.put('books', { title: names[i] || `${series} ${start + i + 1}`, author, series, volume: start + i + 1, status: UI.chipVal(root, 'sStatus') });
+      for (let i = 0; i < n; i++) Store.put('books', { title: names[i] || `${series} ${start + i + 1}`, author, series, volume: start + i + 1, status: UI.chipVal(root, 'sStatus'), genres: UI.multiVal(root, 'sGenres') });
       UI.closeSheet(); UI.toast(`נוספו ${n} ספרים מ"${series}"`); State.openSeries = series; render();
+    });
+  });
+}
+
+/* סיווג סדרה שלמה לפי תחומים */
+function openSeriesGenres(name) {
+  const list = Store.all('books').filter(b => b.series === name);
+  const cur = [...new Set(list.flatMap(Books.genres))].join(', ');
+  UI.openSheet(`<h2>🏷️ תחומים – ${esc(name)}</h2><form class="form" id="sgForm">
+    <p class="mut small">אפשר לבחור כמה תחומים. הם יישמרו לכל ${list.length} הספרים בסדרה.</p>
+    ${UI.multi('g', GENRES, cur)}
+    <div class="form-actions"><button class="btn primary" type="submit">שמירה</button><button class="btn ghost" type="button" data-close>ביטול</button></div></form>`, root => {
+    UI.bindMulti(root);
+    $('#sgForm', root).addEventListener('submit', e => {
+      e.preventDefault();
+      const g = UI.multiVal(root, 'g');
+      list.forEach(b => { if (b.genres !== g) Store.put('books', { ...b, genres: g }); });
+      UI.closeSheet(); UI.toast(g ? `🏷️ ${name}: ${g}` : 'התחומים נוקו'); render();
     });
   });
 }
@@ -164,7 +192,7 @@ Calc.alerts = function () {
   const order = { bad: 0, warn: 1, info: 2 };
   return out.sort((a, b) => order[a.lvl] - order[b.lvl]);
 };
-SEARCH_SPEC.push(['books', '📚 ספרים', r => `${r.title}${r.series ? ' · ' + r.series : ''}`, r => (Books.activeLoan(r.id) ? 'מושאל' : ''), ['title', 'author', 'series', 'note']]);
+SEARCH_SPEC.push(['books', '📚 ספרים', r => `${r.title}${r.series ? ' · ' + r.series : ''}`, r => (Books.activeLoan(r.id) ? 'מושאל' : ''), ['title', 'author', 'series', 'genres', 'note']]);
 SEARCH_SPEC.push(['loans', '📖 השאלות', r => `${r.title} · ${r.borrower}`, r => (r.returned ? 'הוחזר' : 'מושאל'), ['title', 'borrower', 'note']]);
 const _desiredBooks = Cal.desired.bind(Cal);
 Cal.desired = function () {
@@ -192,6 +220,11 @@ bindExtra = function (v) {
     const l = Store.get('loans', b.dataset.delloan);
     if (UI.confirm(`למחוק מההיסטוריה את "${l.title}" (${l.borrower})?`)) { Store.remove('loans', l.id); UI.toast('נמחק'); render(); }
   }));
+  v.querySelectorAll('[data-gf]').forEach(b => b.addEventListener('click', () => {
+    const g = b.dataset.gf, cur = State.genreF || [];
+    State.genreF = !g ? [] : cur.includes(g) ? cur.filter(x => x !== g) : [...cur, g]; render();
+  }));
+  v.querySelectorAll('[data-sgenre]').forEach(b => b.addEventListener('click', () => openSeriesGenres(b.dataset.sgenre)));
   v.querySelectorAll('[data-lend]').forEach(b => b.addEventListener('click', () => openLoan(Store.get('books', b.dataset.lend))));
   v.querySelectorAll('[data-series]').forEach(b => b.addEventListener('click', () => { State.openSeries = State.openSeries === b.dataset.series ? null : b.dataset.series; render(); }));
   const bs = $('#bookSearch', v);

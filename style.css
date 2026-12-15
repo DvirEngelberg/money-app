@@ -261,8 +261,16 @@ small { font-size: .78em; }
 .series-h { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; background: none; border: 0; text-align: right; }
 .series .books-l { padding: 0 12px 6px; }
 .books-l li, .loans li { align-items: center; }
-.books-l li span, .loans li span { flex: 1; cursor: pointer; }
+.books-l li > span, .loans li > span { flex: 1; cursor: pointer; }
 .loans li.late { background: var(--bad-soft); border-radius: 10px; padding-inline: 8px; }
 
 .chips.seg.three { grid-template-columns: 1fr 1fr 1fr; }
 .badge.ok { background: var(--ok-soft); color: var(--ok); }
+
+.chips.multi { flex-wrap: wrap; }
+.chips.multi .chip.on::before { content: '✓ '; }
+.multi-add { margin: 6px 0 10px; width: 100%; }
+.genre-tags { display: flex; width: fit-content; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.gtag { font-size: .7rem; padding: 1px 8px; border-radius: 99px; background: var(--card3); border: 1px solid var(--line); color: var(--mut, inherit); }
+.series-tools { display: flex; justify-content: flex-start; padding: 0 12px 10px; }
+.genre-hint { margin: 4px 0 8px; }
