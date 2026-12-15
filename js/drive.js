@@ -5,7 +5,7 @@ const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const TOKEN_KEY = 'money.token.v1';
+const TOKEN_KEY = K('token.v1');
 
 const Drive = {
   tokenClient: null,
@@ -26,7 +26,7 @@ const Drive = {
   /* הקובץ נכתב בגרסה חדשה יותר – לא נוגעים בו. מנסים לטעון את הגרסה החדשה פעם אחת */
   needsUpdate() {
     this.setStatus('error', 'יש גרסה חדשה של האפליקציה – סגרו ופתחו אותה מחדש');
-    const k = 'money.updReload';
+    const k = K('updReload');
     if (Date.now() - Number(sessionStorage.getItem(k) || 0) > 60000) {
       sessionStorage.setItem(k, Date.now());
       (navigator.serviceWorker ? navigator.serviceWorker.getRegistration().then(r => r && r.update()) : Promise.resolve()).catch(() => { }).finally(() => setTimeout(() => location.reload(), 800));
@@ -184,7 +184,7 @@ const Drive = {
         const parsed = XL.parse(buf);
         if (!parsed.foundSheets) throw new Error('הקובץ בדרייב לא במבנה הצפוי – הסנכרון נעצר כדי לא לדרוס אותו');
         if (parsed.schema > APP.schema) { this.needsUpdate(); return; }
-        remote = parsed.tables; forceUpload = parsed.hadMissingIds; extra = parsed.extra;
+        remote = parsed.tables; forceUpload = parsed.hadMissingIds || parsed.schema < APP.schema; extra = parsed.extra; // קובץ במבנה ישן – משדרגים מיד
       } else {
         base = {}; // קובץ חדש – לא למחוק שום דבר מקומי
       }
@@ -210,10 +210,11 @@ const Drive = {
       Store.save();
       try { if (typeof Migrations !== 'undefined' && Migrations.run()) { this.pending = true; Store.save(); } } catch (e) { console.warn('migration failed', e); }
       try {
+        if (ENV.beta) throw Object.assign(new Error('skip'), { skip: true }); // בגרסת הבדיקות לא מזיזים קבצים בדרייב
         const n = await Receipts.organize(folderId);
         if (n) console.log(`organized ${n} files`);
         await Receipts.monthlyBackup(folderId, Store.data.meta.fileId);
-      } catch (e) { if (e.auth) throw e; console.warn('organize/backup failed', e); }
+      } catch (e) { if (e.auth) throw e; if (!e.skip) console.warn('organize/backup failed', e); }
       try { await Cal.sync(); } catch (e) { if (e.auth) throw e; Cal.status = 'error'; Cal.msg = e.message; console.warn('calendar sync failed', e); }
       this.setStatus('ok');
       Store.emit('remote');

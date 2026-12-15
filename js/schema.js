@@ -1,10 +1,17 @@
 /* הכסף שלי – סכמת הנתונים, קטגוריות וכלי עזר */
 'use strict';
 
+/* סביבה: הגרסה הרגילה, או גרסת בדיקות (בטא) בכתובת /beta/ – עם אחסון ותיקיית דרייב נפרדים לגמרי */
+const ENV = (() => {
+  const beta = typeof location !== 'undefined' && /\/beta(\/|$)/.test(location.pathname);
+  return { beta, ns: beta ? 'money.beta.' : 'money.', label: beta ? ' (בדיקות)' : '' };
+})();
+const K = k => ENV.ns + k; // מפתח אחסון מקומי לפי סביבה
+
 const APP = {
-  version: '1.9.1',
-  schema: 1, // גרסת מבנה הקובץ. גרסה ישנה לא תעלה קובץ שנכתב במבנה חדש יותר
-  folderName: 'הכסף שלי',
+  version: '2.0.0',
+  schema: 2, // גרסת מבנה הקובץ. גרסה ישנה לא תעלה קובץ שנכתב במבנה חדש יותר
+  folderName: 'הכסף שלי' + (ENV.beta ? ' – בדיקות' : ''),
   fileName: 'הכסף שלי.xlsx',
 };
 
@@ -22,6 +29,7 @@ const TABLES = {
       ['oneTime', 'חד-פעמי', 'bool'],
       ['note', 'הערה', 'str'],
       ['receipt', 'קבלה', 'file'],
+      ['ref', 'קישור (מנוי/חוב/רכב)', 'str'],
     ],
   },
   income: {
@@ -200,6 +208,125 @@ const TABLES = {
       ['note', 'הערה', 'str'],
     ],
   },
+  /* ===== 2.0 ===== */
+  addresses: {
+    sheet: 'כתובות',
+    fields: [
+      ['name', 'שם', 'str'],
+      ['address', 'כתובת', 'str'],
+      ['kind', 'סוג', 'str'],
+      ['archived', 'בארכיון', 'bool'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  debts: {
+    sheet: 'חובות',
+    fields: [
+      ['date', 'תאריך', 'date'],
+      ['person', 'אדם', 'str'],
+      ['kind', 'סוג', 'str'], // חייב לי | אני חייב | החזיר לי | החזרתי
+      ['amount', 'סכום', 'num'],
+      ['desc', 'תיאור', 'str'],
+      ['group', 'קבוצה', 'str'], // הוצאה משותפת: מזהה ההוצאה
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  subs: {
+    sheet: 'מנויים',
+    fields: [
+      ['name', 'שם', 'str'],
+      ['amount', 'סכום', 'num'],
+      ['cycle', 'מחזור חיוב', 'str'],
+      ['nextDate', 'החיוב הבא', 'date'],
+      ['category', 'קטגוריה', 'str'],
+      ['method', 'אמצעי תשלום', 'str'],
+      ['trialEnd', 'סוף תקופת ניסיון', 'date'],
+      ['cancelled', 'בוטל', 'bool'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  prices: {
+    sheet: 'מחירי מוצרים',
+    fields: [
+      ['date', 'תאריך', 'date'],
+      ['product', 'מוצר', 'str'],
+      ['store', 'חנות', 'str'],
+      ['price', 'מחיר', 'num'],
+      ['qty', 'כמות', 'num'],
+      ['unit', 'יחידה', 'str'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  meters: {
+    sheet: 'מונים',
+    fields: [
+      ['addressId', 'מזהה כתובת', 'str'],
+      ['type', 'סוג', 'str'],
+      ['number', 'מספר מונה', 'str'],
+      ['people', 'נפשות רשומות', 'num'],
+      ['discount', 'הנחת ספק %', 'num'],
+      ['archived', 'בארכיון', 'bool'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  readings: {
+    sheet: 'קריאות מונים',
+    fields: [
+      ['meterId', 'מזהה מונה', 'str'],
+      ['kind', 'סוג (ריק=קריאה, צריכה)', 'str'],
+      ['fromDate', 'מתאריך (בצריכה)', 'date'],
+      ['date', 'תאריך', 'date'],
+      ['value', 'קריאה / כמות', 'num'],
+      ['photo', 'צילום', 'file'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  vault: {
+    sheet: 'כספת פרטים',
+    fields: [
+      ['addressId', 'מזהה כתובת', 'str'],
+      ['group', 'קבוצה', 'str'],
+      ['name', 'שם', 'str'],
+      ['value', 'ערך', 'str'],
+      ['photo', 'צילום', 'file'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  tasks: {
+    sheet: 'משימות',
+    fields: [
+      ['date', 'תאריך', 'date'],
+      ['title', 'משימה', 'str'],
+      ['status', 'סטטוס (ריק / בוצע / בוטל)', 'str'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  vehicles: {
+    sheet: 'רכבים',
+    fields: [
+      ['name', 'שם', 'str'],
+      ['plate', 'מספר רישוי', 'str'],
+      ['model', 'דגם', 'str'],
+      ['year', 'שנה', 'num'],
+      ['testDate', 'טסט עד', 'date'],
+      ['insuranceDate', 'ביטוח עד', 'date'],
+      ['serviceKm', 'טיפול הבא בק"מ', 'num'],
+      ['archived', 'בארכיון', 'bool'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  carlog: {
+    sheet: 'יומן רכב',
+    fields: [
+      ['vehicleId', 'מזהה רכב', 'str'],
+      ['date', 'תאריך', 'date'],
+      ['kind', 'סוג', 'str'],
+      ['km', 'ק"מ', 'num'],
+      ['amount', 'סכום', 'num'],
+      ['liters', 'ליטרים', 'num'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
   settings: {
     sheet: 'הגדרות',
     fields: [
@@ -240,8 +367,8 @@ const COUPON_TYPES = ['קופון', 'שובר', 'גיפטקארד', 'תו קני
 const GOAL_KINDS = ['חיסכון', 'רכישה', 'חופשה', 'קרן חירום', 'אחר'];
 const SHIFT_TYPES = ['רגילה', 'שישי', 'שבת', 'חג', 'לילה'];
 /* קבצים מצורפים: איזה שדה, ובאיזו תת-תיקייה בדרייב */
-const FILE_FIELDS = { expenses: 'receipt', documents: 'file', coupons: 'file', docs: 'link', books: 'cover' };
-const FILE_FOLDERS = { expenses: 'קבלות', documents: 'מסמכים', coupons: 'קופונים', docs: 'אחריות', books: 'ספרים' };
+const FILE_FIELDS = { expenses: 'receipt', documents: 'file', coupons: 'file', docs: 'link', books: 'cover', readings: 'photo', vault: 'photo' };
+const FILE_FOLDERS = { expenses: 'קבלות', documents: 'מסמכים', coupons: 'קופונים', docs: 'אחריות', books: 'ספרים', readings: 'מונים', vault: 'כספת' };
 /* איפה כל קובץ יושב בדרייב: קבלות/2026/11 - נובמבר, מסמכים/<קטגוריה>, קופונים, אחריות */
 function filePath(table, row) {
   if (table === 'expenses') {
@@ -250,6 +377,7 @@ function filePath(table, row) {
     return [FILE_FOLDERS.expenses, d.slice(0, 4), `${pad(m)} - ${HEB_MONTHS[m - 1]}`];
   }
   if (table === 'documents') return [FILE_FOLDERS.documents, row.category || 'אחר'];
+  if (table === 'readings') { const y = (row.date || todayISO()).slice(0, 4); return [FILE_FOLDERS.readings, y]; }
   return [FILE_FOLDERS[table]];
 }
 const BACKUP_FOLDER = 'גיבויים';
@@ -262,6 +390,20 @@ const TAX_2026 = {
   niReducedCap: 7703, niReduced: 0.0427, niFull: 0.1217, niMax: 51910,
 };
 const READ_STATUS = ['קראתי', 'רוצה לקרוא'];
+/* 2.0 */
+const ADDRESS_KINDS = ['שכירות', 'בבעלות', 'בית הורים', 'אחר'];
+const DEBT_KINDS = { owesMe: 'חייב לי', iOwe: 'אני חייב', repaidMe: 'החזיר לי', iRepaid: 'החזרתי' };
+const DEBT_SIGN = { 'חייב לי': 1, 'אני חייב': -1, 'החזיר לי': -1, 'החזרתי': 1 }; // חיובי = חייבים לי
+const SUB_CYCLES = { 'חודשי': 1, 'דו-חודשי': 2, 'רבעוני': 3, 'חצי-שנתי': 6, 'שנתי': 12 };
+const METER_TYPES = { 'חשמל': { unit: 'קוט"ש', icon: '💡' }, 'מים': { unit: 'קוב', icon: '💧' }, 'גז': { unit: 'קוב', icon: '🔥' } };
+const VAULT_GROUPS = ['דירה', 'מכשירים', 'מידות וחלקים', 'אנשי קשר', 'כללי'];
+const CAR_LOG_KINDS = ['דלק', 'טיפול', 'תיקון', 'צמיגים', 'חניה וכבישים', 'אחר'];
+/* תעריפים ארציים כולל מע"מ (הערכה). אפשר להוסיף תעריף חדש מהאפליקציה כשהוא מתעדכן */
+const TARIFFS = {
+  'חשמל': [{ from: '2026-07-01', rate: 0.6352 }, { from: '2027-01-01', rate: 0.6464 }], // ₪ לקוט"ש (רשות החשמל)
+  'מים': [{ from: '2026-01-01', low: 8.51, high: 15.62 }, { from: '2027-01-01', low: 9.00, high: 16.52 }], // ₪ לקוב (רשות המים)
+};
+const WATER_ALLOT = { perPerson: 3.5, minPerHome: 7 }; // קוב לחודש בתעריף הנמוך
 const GENRES = ['קודש', 'הגות ופילוסופיה', 'רומן', 'מתח', 'פנטזיה', 'מד"ב', 'היסטוריה', 'ביוגרפיה', 'עיון', 'מדע', 'רפואה', 'שירה', 'הומור', 'קומיקס', 'ילדים', 'נוער'];
 const splitList = s => String(s || '').split(/\s*[,،]\s*/).map(x => x.trim()).filter(Boolean);
 const CLASS_KINDS = ['הרצאה', 'תרגול', 'מעבדה', 'מפגש', 'סיור', 'אחר'];
@@ -269,7 +411,11 @@ const SEMESTERS = ['א', 'ב', 'קיץ'];
 const WEEKDAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
 const SALARY_DEFAULTS = { hourlyWage: 40, creditPoints: 2.25, regHours: 8, pensionPct: 6, studyFundPct: 0, travelPerDay: 0, bankBalance: '',
   semA_start: '', semA_end: '', semB_start: '', semB_end: '', semS_start: '', semS_end: '', noClass: '',
-  cal_docs: '1', cal_coupons: '1', cal_payments: '1', cal_goals: '1', cal_warranty: '1', cal_shifts: '1', cal_classes: '1', cal_loans: '1' };
+  cal_docs: '1', cal_coupons: '1', cal_payments: '1', cal_goals: '1', cal_warranty: '1', cal_shifts: '1', cal_classes: '1', cal_loans: '1',
+  // 2.0
+  cal_subs: '1', cal_summary: '1', cal_car: '1',
+  ui_tabs: 'today,home,add,books,more', ui_hidden: '', ui_short: 'expense,meter,unit,debts', mod_car: '0',
+  debt_days: 30, el_fixed: 30.17, tariffs_user: '' };
 
 const INCOME_TYPES = ['משכורת', 'החזר', 'מתנה', 'עבודה נוספת', 'אחר'];
 const PAY_METHODS = ['אשראי', 'מזומן', 'ביט / פייבוקס', 'העברה', 'הוראת קבע'];

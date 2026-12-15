@@ -364,7 +364,7 @@ function bindExtra(v) {
   v.querySelectorAll('[data-go]').forEach(li => li.addEventListener('click', () => {
     const g = JSON.parse(li.dataset.go);
     if (g[0] === 'sync') return Drive.sync({ interactive: true });
-    State.sub = g[1] || null; go(g[0]);
+    if (g[1]) openPage(g[1]); else { State.sub = null; go(g[0]); }
   }));
   const hs = $('#hubSearch', v);
   if (hs) {
@@ -440,7 +440,7 @@ function viewCalendar() {
   else if (!Cal.granted()) status = `<p class="small neg">צריך לאשר לאפליקציה גישה ליומנים שהיא יוצרת.</p><button class="btn primary" data-act="calGrant">אישור גישה ליומן</button>`;
   else status = `<p class="small">✓ מסונכרן. ${esc(Cal.msg || '')}${Cal.status === 'error' ? ' <span class="neg">שגיאה בסנכרון היומן</span>' : ''}</p>
       <div class="set-row"><span class="small">מה נכנס ליומן:</span></div>
-      <div class="chips">${[['docs', 'מסמכים'], ['coupons', 'קופונים'], ['payments', 'תשלומים קבועים'], ['goals', 'יעדים'], ['warranty', 'אחריות'], ['shifts', 'משמרות'], ['loans', 'השאלות ספרים'], ['classes', 'מערכת שעות']]
+      <div class="chips">${[['docs', 'מסמכים'], ['coupons', 'קופונים'], ['payments', 'תשלומים קבועים'], ['goals', 'יעדים'], ['warranty', 'אחריות'], ['shifts', 'משמרות'], ['loans', 'השאלות ספרים'], ['classes', 'מערכת שעות'], ['subs', 'מנויים'], ['summary', 'סיכום חודשי'], ['car', 'רכב']]
         .map(([k, l]) => `<button class="chip${Settings.get('cal_' + k) !== '0' && Settings.get('cal_' + k) !== 0 ? ' on' : ''}" data-caltog="${k}">${l}</button>`).join('')}</div>
       <div class="row-btns"><button class="btn ghost sm" data-act="sync">סנכרון עכשיו</button><a class="btn ghost sm" href="https://calendar.google.com/" target="_blank" rel="noopener">פתיחת היומן</a><button class="btn ghost sm" data-act="calOff">כיבוי</button></div>`;
   const cf = conflicts(60);

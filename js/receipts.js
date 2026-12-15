@@ -9,7 +9,7 @@ const Receipts = {
   db() {
     if (this._db) return this._db;
     this._db = new Promise((res, rej) => {
-      const r = indexedDB.open('money-receipts', 1);
+      const r = indexedDB.open(ENV.beta ? 'money-beta-receipts' : 'money-receipts', 1);
       r.onupgradeneeded = () => r.result.createObjectStore('pending', { keyPath: 'id' });
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     });
@@ -128,8 +128,9 @@ const Receipts = {
 };
 
 /* ווידג'ט צירוף קובץ לטופס: צילום / גלריה / פתיחה / החלפה / הסרה */
-function attachWidget(box, { link, key, camera = true, label = 'קבלה' }) {
+function attachWidget(box, { link, key, camera = true, label = 'קבלה', preset = null }) {
   const st = { blob: null, url: null, remove: false, local: null };
+  if (preset) { st.blob = preset; st.url = preset.type && preset.type.startsWith('image/') ? URL.createObjectURL(preset) : null; } // קובץ שהגיע משיתוף
   const draw = () => {
     const img = st.url ? `<img src="${st.url}" alt="תצוגה מקדימה">` : '';
     if (st.blob || st.local) {

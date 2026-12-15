@@ -83,7 +83,7 @@ const UI = {
     'documents.category': DOCUMENT_CATEGORIES, 'coupons.type': COUPON_TYPES, 'goals.kind': GOAL_KINDS, 'shifts.type': SHIFT_TYPES,
     'classes.kind': CLASS_KINDS, 'classes.semester': SEMESTERS, 'classes.day': WEEKDAYS },
   HIDE: { shopping: ['bought'], coupons: ['used'], goals: ['done'] },
-  editRow(table, row, title, after) {
+  editRow(table, row, title, after, opts = {}) {
     row = row || {};
     const hide = this.HIDE[table] || [];
     const f = TABLES[table].fields.filter(([k]) => !hide.includes(k));
@@ -107,7 +107,7 @@ const UI = {
     this.openSheet(html, root => {
       const ab = $('[data-attach]', root);
       this.bindMulti(root);
-      if (ab) att = attachWidget(ab, { link: row[ab.dataset.attach], key: row.id ? Receipts.key(table, row.id) : null, label: table === 'coupons' ? 'תמונה' : table === 'documents' ? 'סריקה' : 'קבלה' });
+      if (ab) att = attachWidget(ab, { link: row[ab.dataset.attach], key: row.id ? Receipts.key(table, row.id) : null, label: table === 'coupons' ? 'תמונה' : table === 'documents' ? 'סריקה' : table === 'books' ? 'כריכה' : 'קבלה', preset: opts.preset });
       $('#gform', root).addEventListener('submit', e => {
         e.preventDefault();
         const fd = new FormData(e.target), out = { ...row };

@@ -177,14 +177,6 @@ Object.assign(actions, {
 });
 
 /* כרטיס במרכז "עוד", התראות, חיפוש ויומן */
-const _viewMoreBooks = viewMore;
-viewMore = function () {
-  const html = _viewMoreBooks();
-  if (State.sub) return html;
-  const act = Store.all('loans').filter(l => !l.returned).length, late = Books.overdue().length;
-  const card = `<button class="hub-card" data-sub="books"><span class="hc-i">📚</span><b>ספרים והשאלות</b><small class="mut">הספרייה שלי ומי שאל מה</small>${act ? `<span class="hc-b">${late ? `${late} ⏰` : act}</span>` : ''}</button>`;
-  return html.replace('<div class="hub">', '<div class="hub">' + card);
-};
 const _alertsBooks = Calc.alerts.bind(Calc);
 Calc.alerts = function () {
   const out = _alertsBooks();

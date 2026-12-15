@@ -2,7 +2,7 @@
 'use strict';
 
 const State = {
-  tab: 'home',
+  tab: 'today',
   month: curMonth(),
   catFilter: null,
   search: '',
@@ -99,7 +99,7 @@ function viewHome() {
       : `<p class="empty">${s.exp.length + s.inc.length ? 'לא נמצאו פעולות' : 'עדיין אין פעולות בחודש הזה. לחצו על + כדי להוסיף.'}</p>`}
     <button class="btn ghost sm copy-btn" data-act="copyMonth">📋 העתקת הוצאות קבועות מחודש אחר</button>
   </section>`;
-  const welcome = !Store.all('expenses').length && !Store.all('income').length && !localStorage.getItem('money.welcomed') ? `<section class="card welcome">
+  const welcome = !Store.all('expenses').length && !Store.all('income').length && !localStorage.getItem(K('welcomed')) ? `<section class="card welcome">
     <h3>ברוכים הבאים ל"הכסף שלי" 👋</h3>
     <p>אפליקציה אישית למעקב הוצאות, הכנסות ותקציב חודשי. כל מה שמזינים נשמר בטלפון, ועובד גם בלי אינטרנט.</p>
     <ul class="small"><li>לחצו על <b>+</b> כדי להוסיף הוצאה או הכנסה.</li><li>הגדירו תקציב חודשי כללי ותת-תקציב לכל קטגוריה.</li><li>גיבוי לקובץ אקסל בגוגל דרייב הוא אופציונלי, ומופעל מלשונית "עוד".</li></ul>
@@ -224,11 +224,13 @@ function viewSyncSettings() {
         : '<p class="mut small">בכרום: תפריט ⋮ ← "הוספה למסך הבית" / "התקנת אפליקציה". האפשרות לא קיימת בכרטיסיית גלישה בסתר (אינקוגניטו) ולא בדפדפן פנימי של אפליקציה אחרת.</p>'}</section>`}
     <section class="card"><h3>סנכרון עם Google Drive</h3>${syncBox}</section>
     <section class="card"><h3>הגדרות</h3>
-      <div class="set-row"><span>מראה</span>${UI.chips('theme', [['auto', 'אוטומטי'], ['light', 'בהיר'], ['dark', 'כהה']], localStorage.getItem('money.theme') || 'auto')}</div>
+      <div class="set-row"><span>מראה</span>${UI.chips('theme', [['auto', 'אוטומטי'], ['light', 'בהיר'], ['dark', 'כהה']], localStorage.getItem(K('theme')) || 'auto')}</div>
       <div class="row-btns"><button class="btn ghost sm" data-act="budget">תקציב ${monthLabel(State.month)}</button>
-      <button class="btn ghost sm" data-act="export">הורדת קובץ אקסל</button>
+      <button class="btn primary sm" data-act="exportAll">📦 ייצוא מלא (ZIP)</button>
+      <button class="btn ghost sm" data-act="export">הורדת קובץ אקסל בלבד</button>
       <label class="btn ghost sm">ייבוא מקובץ אקסל<input type="file" id="importFile" accept=".xlsx,.xls" hidden></label></div>
-      <p class="mut small">גרסה ${APP.version}</p></section>`;
+      <button class="btn ghost sm" data-act="whatsNew">✨ מה חדש בגרסה 2.0</button>
+      <p class="mut small">גרסה ${APP.version}${ENV.label}</p></section>`;
 }
 
 /* ================= אירועים ================= */
@@ -238,15 +240,17 @@ function bindView(v) {
   v.querySelectorAll('[data-cat]').forEach(li => li.addEventListener('click', () => { State.catFilter = State.catFilter === li.dataset.cat ? null : li.dataset.cat; render(); }));
   v.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => { const [t, id] = b.dataset.edit.split(':'); openEntry(t, Store.get(t, id)); }));
   v.querySelectorAll('[data-row]').forEach(li => li.addEventListener('click', () => {
-    const [t, id] = li.dataset.row.split(':'); const titles = { investments: 'נייר ערך', savings: 'חיסכון', mortgage: 'מסלול משכנתא', insurance: 'ביטוח', docs: 'מוצר / אחריות', shopping: 'פריט', documents: 'מסמך', coupons: 'קופון / שובר', goals: 'יעד', shifts: 'משמרת', classes: 'שיעור', books: 'ספר', loans: 'השאלה' };
-    UI.editRow(t, Store.get(t, id), titles[t], render);
+    const [t, id] = li.dataset.row.split(':');
+    if (ROW_EDITORS[t]) return ROW_EDITORS[t](Store.get(t, id));
+    UI.editRow(t, Store.get(t, id), ROW_TITLES[t], render);
   }));
   v.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
-    const t = b.dataset.add; const titles = { investments: 'נייר ערך חדש', savings: 'חיסכון חדש', mortgage: 'מסלול משכנתא', insurance: 'ביטוח חדש', docs: 'מוצר / אחריות', documents: 'מסמך חדש', coupons: 'קופון / שובר / גיפטקארד', goals: 'יעד חדש', shifts: 'משמרת חדשה', classes: 'שיעור חדש', books: 'ספר חדש' };
+    const t = b.dataset.add; const titles = ADD_TITLES;
+    if (ROW_EDITORS[t]) return ROW_EDITORS[t](null);
     const lastShift = Store.all('shifts').sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
     const defaults = { docs: { date: todayISO() }, investments: { valueDate: todayISO() }, savings: { valueDate: todayISO() }, coupons: { type: 'קופון' }, goals: { kind: 'חיסכון', saved: 0 },
       shifts: { date: State.month === curMonth() ? todayISO() : `${State.month}-01`, type: 'רגילה', start: lastShift ? lastShift.start : '09:00', end: lastShift ? lastShift.end : '17:00', breakMin: lastShift ? lastShift.breakMin : 30 } };
-    UI.editRow(t, defaults[t] || {}, titles[t], render);
+    UI.editRow(t, { ...(defaults[t] || {}), ...(ADD_DEFAULTS[t] ? ADD_DEFAULTS[t]() : {}) }, titles[t], render);
   }));
   const ga = $('[data-goalerts]', v); if (ga) ga.addEventListener('click', () => { State.sub = 'alerts'; go('more'); });
   const ts = $('#txSearch', v);
@@ -274,17 +278,17 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 window.addEventListener('appinstalled', () => { installEvt = null; updateInstallBanner(); UI.toast('האפליקציה הותקנה'); });
 function updateInstallBanner() {
   let b = $('#installBanner');
-  if (!installEvt || isStandalone() || localStorage.getItem('money.hideInstall')) { if (b) b.remove(); return; }
+  if (!installEvt || isStandalone() || localStorage.getItem(K('hideInstall'))) { if (b) b.remove(); return; }
   if (b) return;
   b = document.createElement('div'); b.id = 'installBanner'; b.className = 'install-banner';
   b.innerHTML = '<span>📲 להתקין את "הכסף שלי" כאפליקציה?</span><button class="btn primary sm" data-i="go">התקנה</button><button class="icon-btn" data-i="x" aria-label="סגירה">✕</button>';
-  b.addEventListener('click', e => { const a = e.target.closest('[data-i]'); if (!a) return; if (a.dataset.i === 'go') actions.install(); else { localStorage.setItem('money.hideInstall', '1'); b.remove(); } });
+  b.addEventListener('click', e => { const a = e.target.closest('[data-i]'); if (!a) return; if (a.dataset.i === 'go') actions.install(); else { localStorage.setItem(K('hideInstall'), '1'); b.remove(); } });
   document.body.appendChild(b);
 }
 
 const actions = {
   copyMonth: () => openCopyMonth(addMonths(State.month, -1), State.month),
-  welcomed() { localStorage.setItem('money.welcomed', '1'); render(); },
+  welcomed() { localStorage.setItem(K('welcomed'), '1'); render(); },
   async install() {
     if (!installEvt) { UI.toast('בתפריט ⋮ של כרום בחרו "הוספה למסך הבית"'); return; }
     installEvt.prompt(); const r = await installEvt.userChoice; installEvt = null; updateInstallBanner(); render();
@@ -324,10 +328,16 @@ async function importXlsx(file) {
   } catch (e) { console.error(e); UI.toast('שגיאה בפענוח קובץ אקסל'); }
 }
 
+/* כותרות טפסים וברירות מחדל – מודולים יכולים להוסיף כאן */
+const ROW_TITLES = { investments: 'נייר ערך', savings: 'חיסכון', mortgage: 'מסלול משכנתא', insurance: 'ביטוח', docs: 'מוצר / אחריות', shopping: 'פריט', documents: 'מסמך', coupons: 'קופון / שובר', goals: 'יעד', shifts: 'משמרת', classes: 'שיעור', books: 'ספר', loans: 'השאלה' };
+const ADD_TITLES = { investments: 'נייר ערך חדש', savings: 'חיסכון חדש', mortgage: 'מסלול משכנתא', insurance: 'ביטוח חדש', docs: 'מוצר / אחריות', documents: 'מסמך חדש', coupons: 'קופון / שובר / גיפטקארד', goals: 'יעד חדש', shifts: 'משמרת חדשה', classes: 'שיעור חדש', books: 'ספר חדש' };
+const ADD_DEFAULTS = {}; // table -> () => row
+const ROW_EDITORS = {}; // table -> row => פתיחת טופס מותאם (במקום הטופס הגנרי)
+
 /* ================= הוספת/עריכת הוצאה או הכנסה ================= */
-function openEntry(table = 'expenses', row = null) {
-  const isEdit = !!row;
-  row = row || { date: todayISO(), method: localStorage.getItem('money.lastMethod') || 'אשראי' };
+function openEntry(table = 'expenses', row = null, opts = {}) {
+  const isEdit = !!(row && row.id);
+  row = { date: todayISO(), method: localStorage.getItem(K('lastMethod')) || 'אשראי', ...(row || {}) };
   let kind = table, catTouched = isEdit;
   let rc = null; // מצב הקבלה בטופס
   const descs = [...new Set(Store.all('expenses').map(r => r.desc).filter(Boolean))].slice(-300);
@@ -347,13 +357,16 @@ function openEntry(table = 'expenses', row = null) {
       <label>הערה<input name="note" value="${esc(row.note || '')}"></label>
       <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>
         ${isEdit ? '<button class="btn danger" type="button" data-del>מחיקה</button>' : ''}<button class="btn ghost" type="button" data-close>ביטול</button></div>
+      ${!isEdit && kind === 'expenses' ? '<button class="btn ghost sm split-btn" type="button" data-shared>👥 שילמתי גם על אחרים (רק החלק שלי ייחשב כהוצאה)</button>' : ''}
+      ${row.ref && /^debt:/.test(row.ref) ? '<p class="mut small">🤝 זה החלק שלך בהוצאה משותפת. החובות של האחרים בעמוד "חובות".</p>' : ''}
+      ${row.ref && /^sub:/.test(row.ref) ? '<p class="mut small">🔁 נרשם ממנוי.</p>' : ''}
       ${isEdit && table === 'expenses' ? '<button class="btn ghost sm split-btn" type="button" data-split>✂️ פיצול ההוצאה (למשל: חלק מהקנייה הוא ציוד לבית)</button>' : ''}
       ${isEdit ? `<button class="btn ghost sm split-btn" type="button" data-dup>📋 העתקה לחודש הבא (${monthLabel(addMonths(monthOf(row.date) || State.month, 1))})</button>` : ''}
     </form>`;
   const mount = root => {
     const f = $('#entry', root);
     const rbox = $('#rcpt', root);
-    if (rbox) { const prev = rc; rc = attachWidget(rbox, { link: row.receipt, key: row.id ? Receipts.key('expenses', row.id) : null }); if (prev && (prev.blob || prev.remove)) { Object.assign(rc, { blob: prev.blob, url: prev.url, remove: prev.remove }); rc.redraw(); } }
+    if (rbox) { const prev = rc; rc = attachWidget(rbox, { link: row.receipt, key: row.id ? Receipts.key('expenses', row.id) : null, preset: prev ? null : opts.preset }); if (prev && (prev.blob || prev.remove)) { Object.assign(rc, { blob: prev.blob, url: prev.url, remove: prev.remove }); rc.redraw(); } }
     if (!isEdit) setTimeout(() => f.amount.focus(), 120);
     UI.bindChips(root, (name, val) => {
       if (name === 'kind') { kind = val; row = { ...row, amount: f.amount.value, desc: f.desc.value, date: f.date.value }; $('#sheetBody').innerHTML = html(); mount($('#sheetBody')); }
@@ -375,7 +388,7 @@ function openEntry(table = 'expenses', row = null) {
       if (kind === 'expenses') {
         out.category = UI.chipVal(root, 'category') || guessCategory(out.desc) || 'שונות';
         out.method = UI.chipVal(root, 'method'); out.oneTime = f.oneTime.checked;
-        if (out.method) localStorage.setItem('money.lastMethod', out.method);
+        if (out.method) localStorage.setItem(K('lastMethod'), out.method);
       } else out.type = UI.chipVal(root, 'type') || 'אחר';
       if (isEdit && table !== kind) { Store.remove(table, row.id); Receipts.del(Receipts.key(table, row.id)).catch(() => { }); delete out.id; out.receipt = ''; }
       if (!out.id) out.id = uid();
@@ -391,6 +404,8 @@ function openEntry(table = 'expenses', row = null) {
       const n = copyRows([{ t: table, r: src }], to);
       UI.closeSheet(); UI.toast(`הועתק ל${monthLabel(to)}`); State.month = to; render();
     });
+    const shb = $('[data-shared]', root);
+    if (shb) shb.addEventListener('click', () => openShared({ total: f.amount.value, desc: f.desc.value, date: f.date.value, category: UI.chipVal(root, 'category') || undefined }));
     const sp = $('[data-split]', root);
     if (sp) sp.addEventListener('click', () => openSplit(Store.get('expenses', row.id)));
     const del = $('[data-del]', root);
@@ -532,8 +547,8 @@ function updatePill() {
   p.className = 'pill st-' + Drive.status; $('.txt', p).textContent = txt; p.title = Drive.statusMsg || txt;
 }
 function setTheme(t) {
-  if (t === 'auto') { localStorage.removeItem('money.theme'); delete document.documentElement.dataset.theme; }
-  else { localStorage.setItem('money.theme', t); document.documentElement.dataset.theme = t; }
+  if (t === 'auto') { localStorage.removeItem(K('theme')); delete document.documentElement.dataset.theme; }
+  else { localStorage.setItem(K('theme'), t); document.documentElement.dataset.theme = t; }
 }
 
 function init() {
@@ -543,7 +558,6 @@ function init() {
     if (reason === 'local') Drive.schedule(3000);
     if (reason === 'remote' && $('#sheetWrap').hidden) render();
   });
-  $$('.tabs button').forEach(b => b.addEventListener('click', () => { if (b.dataset.tab === 'more' || State.tab !== b.dataset.tab) State.sub = null; go(b.dataset.tab); }));
   $('#fab').addEventListener('click', () => openEntry('expenses'));
   $('#syncPill').addEventListener('click', () => { if (Drive.connected()) Drive.sync({ interactive: true }); else go('more'); });
   $('#themeBtn').addEventListener('click', () => {
@@ -558,7 +572,9 @@ function init() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { Drive.schedule(800); if (State.month < curMonth() && State.tab === 'home') { /* נשאר בחודש שנבחר */ } } });
   setInterval(updatePill, 30000);
   if (Drive.connected()) Drive.setStatus('idle');
-  go('home'); updatePill();
+  const qp = new URLSearchParams(location.search).get('page');
+  if (qp) { history.replaceState(null, '', location.pathname); openPage(qp); } else go(Nav.tabs()[0]);
+  updatePill(); setTimeout(() => whatsNew(), 600);
   if (Drive.connected()) Drive.sync();
   if (/[?&]add=1/.test(location.search)) { history.replaceState(null, '', location.pathname); openEntry('expenses'); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });

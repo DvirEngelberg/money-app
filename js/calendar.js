@@ -7,8 +7,8 @@ const CAL_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created';
 const CAL_API = 'https://www.googleapis.com/calendar/v3';
 const TZ = 'Asia/Jerusalem';
 const CALS = {
-  reminders: { summary: 'הכסף שלי – תזכורות', description: 'נוצר ע"י אפליקציית הכסף שלי: תוקף מסמכים, קופונים, תשלומים קבועים, יעדים ומשמרות.' },
-  classes: { summary: 'מערכת שעות', description: 'נוצר ע"י אפליקציית הכסף שלי. ללא התראות.' },
+  reminders: { summary: 'הכסף שלי – תזכורות' + ENV.label, description: 'נוצר ע"י אפליקציית הכסף שלי: תוקף מסמכים, קופונים, תשלומים קבועים, יעדים ומשמרות.' },
+  classes: { summary: 'מערכת שעות' + ENV.label, description: 'נוצר ע"י אפליקציית הכסף שלי. ללא התראות.' },
 };
 
 const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDate(d); };
@@ -97,7 +97,7 @@ const Cal = {
       if (keep(c.expiry)) ev[`cpn:${c.id}:0`] = allDay(c.expiry, `🎟️ ${c.name}: ${money(c.balance, true)} – יום אחרון`, c.code ? `קוד: ${c.code}` : '', DAY_BEFORE_9);
     }
     if (on('payments')) {
-      const rec = Store.all('expenses').filter(r => !r.oneTime && RECURRING_CATS.includes(r.category));
+      const rec = Store.all('expenses').filter(r => !r.oneTime && RECURRING_CATS.includes(r.category) && !/^sub:/.test(r.ref || '')); // מנויים – ביומן משלהם
       const seen = new Set();
       for (const r of rec) {
         if (!keep(r.date)) continue;

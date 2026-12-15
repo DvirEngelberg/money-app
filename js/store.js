@@ -1,7 +1,7 @@
 /* הכסף שלי – אחסון מקומי, בניית/קריאת אקסל ומיזוג תלת-כיווני מול הדרייב */
 'use strict';
 
-const LS_KEY = 'money.data.v1';
+const LS_KEY = K('data.v1');
 
 const Store = {
   data: null, // { tables:{t:{id:row}}, base:{t:{id:hash}}, meta:{} }
