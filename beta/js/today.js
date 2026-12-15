@@ -77,7 +77,8 @@ function viewToday() {
   const shortcuts = sc.length ? `<section class="shortcuts">${sc.map(k => `<button class="sc" data-short="${k}"><span>${SHORTCUTS[k][0]}</span><small>${SHORTCUTS[k][1]}</small></button>`).join('')}
     <button class="sc edit" data-open="custom" aria-label="עריכת קיצורי הדרך"><span>✎</span><small>עריכה</small></button></section>` : '';
 
-  return head + shortcuts + attHtml + agenda + bud;
+  const beta = ENV.beta ? `<section class="card beta-bn"><b>🧪 גרסת בדיקות</b> – הנתונים כאן נפרדים מהאפליקציה הרגילה.${betaEmpty() ? ' <button class="btn primary sm" data-act="betaWelcome">טעינת הנתונים האמיתיים</button>' : ''}</section>` : '';
+  return beta + head + shortcuts + attHtml + agenda + bud;
 }
 function fmtDayLabel(d) {
   const n = daysUntil(d);

@@ -356,3 +356,6 @@ small { font-size: .78em; }
 .share-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .share-grid .hub-card { min-height: 0; padding: 12px; }
 .tabs { max-width: 640px; margin: 0 auto; } @media (min-width: 700px) { .tabs { border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0; } }
+
+.beta-bn { background: var(--gold-soft); border-color: var(--gold); font-size: .88rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.btn.big { width: 100%; padding: 14px; margin: 6px 0; font-size: 1rem; }

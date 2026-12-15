@@ -192,6 +192,7 @@ bindExtra = function (v) {
 /* ---------- מה חדש ---------- */
 function whatsNew(force) {
   const k = K('seen');
+  if (!force && ENV.beta && betaEmpty()) return;
   if (!force && localStorage.getItem(k) === '2.0') return;
   localStorage.setItem(k, '2.0');
   UI.openSheet(`<h2>✨ מה חדש בגרסה 2.0</h2>
@@ -246,6 +247,7 @@ function betaLoad(tables) {
   Store.save(); Store.emit('local');
   return n;
 }
+actions.betaWelcome = () => betaWelcome();
 actions.betaImport = () => {
   let real; try { real = JSON.parse(localStorage.getItem('money.data.v1') || 'null'); } catch (e) { real = null; }
   if (!real || !UI.confirm('להחליף את הנתונים של גרסת הבדיקות בעותק של הנתונים האמיתיים?')) return;
@@ -253,8 +255,8 @@ actions.betaImport = () => {
   UI.toast(`הועתקו ${n} רשומות`); go('today');
 };
 /* קריאה בלבד של הקובץ האמיתי בדרייב (תיקיית "הכסף שלי"), והעתקה לכאן */
-actions.betaImportDrive = async () => {
-  if (!UI.confirm('לקרוא את קובץ הנתונים האמיתי מהדרייב ולהעתיק אותו לגרסת הבדיקות? הקובץ האמיתי לא ישתנה.')) return;
+actions.betaImportDrive = async (noAsk) => {
+  if (noAsk !== true && !UI.confirm('לקרוא את קובץ הנתונים האמיתי מהדרייב ולהעתיק אותו לגרסת הבדיקות? הקובץ האמיתי לא ישתנה.')) return;
   const st = $('#betaSt'); const say = t => { if (st) st.textContent = t; };
   try {
     if (!Drive.connected()) { say('מתחבר לגוגל...'); await Drive.connect(); if (!Drive.connected()) throw new Error('ההתחברות לא הושלמה'); }
@@ -275,6 +277,25 @@ actions.betaImportDrive = async () => {
     const n = betaLoad(parsed.tables);
     say(`✓ הועתקו ${n} רשומות. שומר בתיקיית הבדיקות...`);
     await Drive.sync({ interactive: true });
-    UI.toast(`הועתקו ${n} רשומות מהדרייב`); go('today');
+    UI.toast(`הועתקו ${n} רשומות מהדרייב`); UI.closeSheet(); go('today');
   } catch (e) { console.error(e); say('לא הצליח: ' + e.message); UI.toast('הייבוא לא הצליח: ' + e.message); }
 };
+
+/* בגרסת הבדיקות: אם עוד אין כאן נתונים – מציעים מיד להעתיק את הנתונים האמיתיים (בלי לחפש כפתורים) */
+function betaRealLocal() { try { const d = JSON.parse(localStorage.getItem('money.data.v1') || 'null'); const n = d ? Object.values(d.tables || {}).reduce((a, t) => a + Object.values(t).filter(r => !r._del).length, 0) : 0; return n ? { d, n } : null; } catch (e) { return null; } }
+function betaEmpty() { return !['expenses', 'income', 'books', 'documents', 'classes'].some(t => Store.all(t).length); }
+function betaWelcome() {
+  const real = betaRealLocal();
+  UI.openSheet(`<h2>🧪 גרסת הבדיקות של 2.0</h2>
+    <p>כדי לבדוק כמו שצריך, נטען לכאן עותק של הנתונים האמיתיים שלך. <b>האפליקציה הרגילה והקובץ האמיתי לא משתנים.</b></p>
+    ${real ? `<button class="btn primary big" data-bw="local">📱 העתקה מהטלפון (${real.n} רשומות) – בלי התחברות</button>` : ''}
+    <button class="btn ${real ? 'ghost' : 'primary big'}" data-bw="drive">📥 טעינה מהדרייב (צריך לאשר את גוגל פעם אחת)</button>
+    <p class="small" id="betaSt"></p>
+    <button class="btn ghost sm" data-close>לא עכשיו</button>`, root => {
+    $$('[data-bw]', root).forEach(b => b.addEventListener('click', async () => {
+      if (b.dataset.bw === 'local') { const n = betaLoad(real.d.tables || {}); UI.closeSheet(); UI.toast(`✓ הועתקו ${n} רשומות`); go('today'); setTimeout(() => whatsNew(), 900); }
+      else { b.disabled = true; await actions.betaImportDrive(true); }
+    }));
+  });
+}
+if (ENV.beta) document.addEventListener('DOMContentLoaded', () => setTimeout(() => { if (betaEmpty() && $('#sheetWrap').hidden) betaWelcome(); else if (betaEmpty()) setTimeout(betaWelcome, 1500); }, 900));
