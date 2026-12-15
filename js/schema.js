@@ -2,7 +2,7 @@
 'use strict';
 
 const APP = {
-  version: '1.7.0',
+  version: '1.8.0',
   folderName: 'הכסף שלי',
   fileName: 'הכסף שלי.xlsx',
 };
@@ -164,6 +164,7 @@ const TABLES = {
       ['author', 'סופר/ת', 'str'],
       ['series', 'סדרה', 'str'],
       ['volume', 'מספר בסדרה', 'num'],
+      ['status', 'סטטוס קריאה', 'str'],
       ['cover', 'תמונת כריכה', 'file'],
       ['note', 'הערה', 'str'],
     ],
@@ -172,8 +173,9 @@ const TABLES = {
     sheet: 'השאלות ספרים',
     fields: [
       ['bookId', 'מזהה ספר', 'str'],
+      ['dir', 'כיוון (ריק=השאלתי, שאלתי)', 'str'],
       ['title', 'ספר', 'str'],
-      ['borrower', 'הושאל ל', 'str'],
+      ['borrower', 'אדם', 'str'],
       ['loanDate', 'תאריך השאלה', 'date'],
       ['remindDate', 'תאריך תזכורת', 'date'],
       ['returned', 'הוחזר', 'bool'],
@@ -257,6 +259,7 @@ const TAX_2026 = {
   creditPoint: 242,
   niReducedCap: 7703, niReduced: 0.0427, niFull: 0.1217, niMax: 51910,
 };
+const READ_STATUS = ['קראתי', 'רוצה לקרוא'];
 const CLASS_KINDS = ['הרצאה', 'תרגול', 'מעבדה', 'מפגש', 'סיור', 'אחר'];
 const SEMESTERS = ['א', 'ב', 'קיץ'];
 const WEEKDAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];

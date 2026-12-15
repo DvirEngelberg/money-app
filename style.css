@@ -263,3 +263,6 @@ small { font-size: .78em; }
 .books-l li, .loans li { align-items: center; }
 .books-l li span, .loans li span { flex: 1; cursor: pointer; }
 .loans li.late { background: var(--bad-soft); border-radius: 10px; padding-inline: 8px; }
+
+.chips.seg.three { grid-template-columns: 1fr 1fr 1fr; }
+.badge.ok { background: var(--ok-soft); color: var(--ok); }
