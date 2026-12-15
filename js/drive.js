@@ -198,6 +198,7 @@ const Drive = {
       Store.data.tables = merged; Store.data.base = newBase;
       Store.data.meta.lastSync = Date.now();
       Store.save();
+      try { if (typeof Migrations !== 'undefined' && Migrations.run()) { this.pending = true; Store.save(); } } catch (e) { console.warn('migration failed', e); }
       try {
         const n = await Receipts.organize(folderId);
         if (n) console.log(`organized ${n} files`);

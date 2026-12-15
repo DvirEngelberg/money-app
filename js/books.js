@@ -200,3 +200,18 @@ bindExtra = function (v) {
     bs.q.addEventListener('input', () => { State.bookQ = bs.q.value; clearTimeout(bs._t); bs._t = setTimeout(() => { const p = bs.q.selectionStart; render(); const n = $('#bookSearch input'); n.focus(); n.setSelectionRange(p, p); }, 250); });
   }
 };
+
+/* עדכון חד-פעמי לנתונים (רץ אחרי סנכרון, פעם אחת בלבד – הדגל נשמר בהגדרות המסונכרנות) */
+const Migrations = {
+  run() {
+    if (Store.get('settings', 'mig_books1')) return false;
+    if (!Store.get('books', 'mxovyvlvnifk0') && !Store.get('books', 'mxovzy5u2ibk9')) return false; // הנתונים עוד לא הגיעו
+    const HP = ['mxovyvlvnifk0','mxovyvm0kj0bp','mxovyvm2rdrtk','mxovyvm4zvkdj','mxovyvm545paf','mxovyvmapnlmw','mxovyvmd2qfyr'];
+    const T = ['הארי פוטר ואבן החכמים','הארי פוטר וחדר הסודות','הארי פוטר והאסיר מאזקבאן','הארי פוטר וגביע האש','הארי פוטר ומסדר עוף החול','הארי פוטר והנסיך חצוי הדם','הארי פוטר ואוצרות המוות'];
+    HP.forEach((id, i) => { const b = Store.get('books', id); if (b) Store.put('books', { ...b, title: T[i], author: "ג'יי קיי רולינג" }); });
+    const h = Store.get('books', 'mxovzy5u2ibk9'); if (h && !h.author) Store.put('books', { ...h, author: 'סמואל שם' });
+    if (Store.get('loans', 'mxow17vtbj1un')) Store.remove('loans', 'mxow17vtbj1un');
+    Settings.set('mig_books1', '1');
+    return true;
+  },
+};
