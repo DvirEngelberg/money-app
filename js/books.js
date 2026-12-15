@@ -27,7 +27,7 @@ function viewBooks() {
     const st = l.returned ? `<small class="mut">הוחזר ${l.returnDate ? fmtDate(l.returnDate) : ''}</small>`
       : n == null ? '' : n < 0 ? `<small class="neg">⏰ איחור של ${-n} ימים</small>` : n === 0 ? `<small class="neg">⏰ ${inMode ? 'היום להחזיר' : 'היום להזכיר'}</small>` : `<small class="mut">${inMode ? 'להחזיר' : 'תזכורת'} בעוד ${n} ימים</small>`;
     return `<li class="${late ? 'late' : ''}"><span data-row="loans:${l.id}">📖 <b>${esc(l.title)}</b><br><small class="mut">${inMode ? 'מ' : 'ל'}${esc(l.borrower || '?')} · מ-${fmtDate(l.loanDate)}</small><br>${st}</span>
-      ${l.returned ? '' : `<button class="btn ghost sm" data-return="${l.id}">✓ ${inMode ? 'החזרתי' : 'הוחזר'}</button>`}</li>`;
+      ${l.returned ? `<button class="icon-btn" data-delloan="${l.id}" aria-label="מחיקה מההיסטוריה">🗑</button>` : `<button class="btn ghost sm" data-return="${l.id}">✓ ${inMode ? 'החזרתי' : 'הוחזר'}</button>`}</li>`;
   };
   const hist = loans.filter(l => l.returned).sort((a, b) => (b.returnDate || '').localeCompare(a.returnDate || ''));
   return seg + `<section class="card"><div class="tx-head"><h3>${inMode ? 'ספרים ששאלתי' : 'ספרים שהשאלתי'}</h3><button class="btn primary sm" data-act="${inMode ? 'newBorrow' : 'newLoan'}">+ ${inMode ? 'ספר ששאלתי' : 'השאלה'}</button></div>
@@ -187,6 +187,10 @@ bindExtra = function (v) {
   UI.bindChips(v, (name, val) => { if (name === 'bookMode') { State.bookMode = val; render(); } if (name === 'readF') { State.readF = val; render(); } });
   v.querySelectorAll('[data-return]').forEach(b => b.addEventListener('click', () => {
     const l = Store.get('loans', b.dataset.return); Store.put('loans', { ...l, returned: true, returnDate: todayISO() }); UI.toast(Books.isIn(l) ? `✓ "${l.title}" הוחזר ל${l.borrower}` : `✓ "${l.title}" חזר הביתה`); render();
+  }));
+  v.querySelectorAll('[data-delloan]').forEach(b => b.addEventListener('click', () => {
+    const l = Store.get('loans', b.dataset.delloan);
+    if (UI.confirm(`למחוק מההיסטוריה את "${l.title}" (${l.borrower})?`)) { Store.remove('loans', l.id); UI.toast('נמחק'); render(); }
   }));
   v.querySelectorAll('[data-lend]').forEach(b => b.addEventListener('click', () => openLoan(Store.get('books', b.dataset.lend))));
   v.querySelectorAll('[data-series]').forEach(b => b.addEventListener('click', () => { State.openSeries = State.openSeries === b.dataset.series ? null : b.dataset.series; render(); }));
