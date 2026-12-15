@@ -292,6 +292,15 @@ const TABLES = {
       ['note', 'הערה', 'str'],
     ],
   },
+  tasks: {
+    sheet: 'משימות',
+    fields: [
+      ['date', 'תאריך', 'date'],
+      ['title', 'משימה', 'str'],
+      ['status', 'סטטוס (ריק / בוצע / בוטל)', 'str'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
   vehicles: {
     sheet: 'רכבים',
     fields: [

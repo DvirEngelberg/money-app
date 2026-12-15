@@ -14,6 +14,26 @@ const Addr = {
 };
 SUBS.addresses = { icon: '🏠', title: 'כתובות', view: () => viewAddresses() };
 ROW_TITLES.addresses = 'כתובת'; ADD_TITLES.addresses = 'כתובת חדשה';
+/* כרטיס כתובת: פרטים, פריטים בכספת ומונים – עם הוספה ישירה */
+function openAddress(a) {
+  if (!a) return UI.editRow('addresses', { kind: 'שכירות' }, 'כתובת חדשה', render);
+  const items = Store.all('vault').filter(x => x.addressId === a.id).sort((p, q) => (p.name || '').localeCompare(q.name || '', 'he'));
+  const ms = Store.all('meters').filter(m => m.addressId === a.id && !m.archived);
+  UI.openSheet(`<h2>🏠 ${esc(a.name)}</h2>
+    <p class="mut">${esc([a.address, a.kind].filter(Boolean).join(' · '))}${a.archived ? ' · בארכיון' : ''}</p>
+    <div class="row-btns"><button class="btn ghost sm" data-aedit>✏️ עריכת פרטי הכתובת</button></div>
+    <div class="tx-head"><h3>🔐 בכספת</h3><button class="btn primary sm" data-avault>+ פריט</button></div>
+    ${items.length ? `<ul class="plain vault-l">${items.map(x => `<li data-avitem="${x.id}"><span><b>${esc(x.name)}</b><br><small class="mut">${esc(x.group || '')}</small></span>${x.value ? `<span class="v-val">${esc(x.value)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="mut small">עוד אין פריטים לכתובת הזו.</p>'}
+    <div class="tx-head"><h3>📟 מונים</h3><button class="btn ghost sm" data-ameter>+ הזנה למונה</button></div>
+    ${ms.length ? `<ul class="plain small">${ms.map(m => { const e = Meters.entries(m.id)[0]; return `<li><span>${(METER_TYPES[m.type] || {}).icon} ${esc(m.type)}${m.number ? ` · ${esc(m.number)}` : ''}</span><span class="mut">${e ? fmtDate(e.date) : ''}</span></li>`; }).join('')}</ul>` : '<p class="mut small">אין מונים.</p>'}
+    <div class="form-actions"><button class="btn ghost" data-close>סגירה</button></div>`, root => {
+    $('[data-aedit]', root).addEventListener('click', () => UI.editRow('addresses', Store.get('addresses', a.id), 'עריכת כתובת', render));
+    $('[data-avault]', root).addEventListener('click', () => openVault(null, null, { addressId: a.id, group: 'דירה' }));
+    $$('[data-avitem]', root).forEach(li => li.addEventListener('click', () => openVault(Store.get('vault', li.dataset.avitem))));
+    $('[data-ameter]', root).addEventListener('click', () => openReading(null, null, null, { addr: a.id }));
+  });
+}
+ROW_EDITORS.addresses = row => openAddress(row);
 UI.OPTIONS['addresses.kind'] = ADDRESS_KINDS;
 function viewAddresses() {
   const l = Addr.list(true);
@@ -161,68 +181,91 @@ function openMeter(m) {
   });
 }
 
-function openReading(meterId, row, preset) {
-  const ms = Meters.active();
-  if (!ms.length) return openMeter(null);
-  const r = row || { meterId: meterId || (ms.length === 1 ? ms[0].id : ''), date: todayISO(), kind: '' };
-  let mode = r.kind === 'צריכה' ? 'usage' : 'reading', att = null, mid = r.meterId;
+/* הזנה למונה: כתובת (ברירת מחדל + אפשר לשנות) ← סוג ← מספר מונה (מתמלא לבד, אפשר לערוך) ← המספר שעל המונה / צריכה בתקופה.
+   אם אין עדיין מונה כזה בכתובת – הוא נוצר בשמירה */
+function openReading(meterId, row, preset, opts = {}) {
+  const m0 = (row && Store.get('meters', row.meterId)) || (meterId && Store.get('meters', meterId)) || null;
+  const lastAddr = localStorage.getItem(K('lastAddr'));
+  const st = {
+    mode: row && row.kind === 'צריכה' ? 'usage' : 'reading',
+    addr: m0 ? m0.addressId : opts.addr ? opts.addr : (Addr.list().some(a => a.id === lastAddr) ? lastAddr : (Addr.list()[0] || {}).id || ''),
+    type: m0 ? m0.type : (localStorage.getItem(K('lastMType')) || 'חשמל'),
+  };
+  const r = row || { date: todayISO() };
   const pm = addMonths(curMonth(), -1);
-  const html = () => `<h2>${row ? 'עריכה' : '📟 הזנה למונה'}</h2>
-    ${row ? '' : UI.chips('rMode', [['reading', '📟 המספר שעל המונה'], ['usage', '🧾 כמה צרכתי בתקופה']], mode, 'seg')}
+  let att = null;
+  const meterFor = (addr, type) => Store.all('meters').find(m => !m.archived && m.addressId === addr && m.type === type) || null;
+  const html = () => {
+    const addrs = Addr.list(), m = meterFor(st.addr, st.type);
+    return `<h2>${row ? 'עריכה' : '📟 הזנה למונה'}</h2>
+    ${row ? '' : UI.chips('rMode', [['reading', '📟 המספר שעל המונה'], ['usage', '🧾 כמה צרכתי בתקופה']], st.mode, 'seg')}
     <form class="form" id="rForm">
-    ${ms.length > 1 ? `<div class="lbl">איזה מונה?</div>${UI.chips('rMeter', ms.map(m => [m.id, Meters.label(m)]), mid)}` : `<p class="mut">${Meters.label(ms[0])}</p>`}
-    ${mode === 'reading' ? `
-      <input class="amount" name="value" inputmode="decimal" placeholder="המספר שעל המונה" value="${esc(r.kind !== 'צריכה' ? r.value ?? '' : '')}" required>
-      <p class="small mut" id="rPrev"></p>
-      <label>מתי נקרא המונה?<input type="date" name="date" value="${esc(r.date)}"></label>
-      <div class="lbl">צילום המונה (לא חובה)</div><div class="receipt" id="rPhoto"></div>`
-    : `
-      <p class="mut small">למשל מתוך חשבון החשמל או המים: כמה צרכת בתקופה (מופיע בחשבון).</p>
-      ${row ? '' : UI.chips('rMonth', [[pm, monthLabel(pm)], [curMonth(), monthLabel(curMonth())], ['custom', 'תקופה אחרת']], State.rMonth || pm)}
-      <div class="bud-grid"><label><span>מתאריך</span><input type="date" name="fromDate" value="${esc(r.fromDate || pm + '-01')}"></label>
-        <label><span>עד תאריך</span><input type="date" name="toDate" value="${esc(r.kind === 'צריכה' ? r.date : addDays(addMonths(pm, 1) + '-01', -1))}"></label></div>
-      <input class="amount" name="value" inputmode="decimal" placeholder="כמות" value="${esc(r.kind === 'צריכה' ? r.value ?? '' : '')}" required>
-      <p class="small mut" id="rUnit"></p>`}
-    <label>הערה<input name="note" value="${esc(r.note || '')}"></label>
-    <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>${row ? '<button class="btn danger" type="button" data-del>מחיקה</button>' : ''}<button class="btn ghost" type="button" data-close>ביטול</button></div></form>`;
-  const prevOf = (id, date) => { const rs = Meters.readings(id).filter(x => x.id !== r.id && x.date < (date || todayISO())); return rs[rs.length - 1]; };
+      <div class="lbl">כתובת</div>
+      ${UI.chips('rAddr', [...addrs.map(a => [a.id, a.name]), ...(addrs.length ? [] : [['', 'הדירה בצפת']]), ['__new', '+ כתובת אחרת']], st.addr, 'scroll')}
+      <div class="lbl">סוג</div>${UI.chips('rType', Object.keys(METER_TYPES).map(t => [t, METER_TYPES[t].icon + ' ' + t]), st.type)}
+      <label>מספר המונה ${m ? '' : '<small class="mut">(מונה חדש – יישמר בכתובת הזו)</small>'}<input name="number" inputmode="numeric" value="${esc(m ? m.number || '' : '')}" placeholder="לא חובה – מופיע על המונה / בחשבון"></label>
+      ${st.type === 'מים' ? `<label>כמה נפשות רשומות בחשבון המים?<input name="people" inputmode="numeric" value="${esc(m ? m.people || 1 : 1)}"></label>` : ''}
+      ${st.mode === 'reading' ? `
+        <label>מה כתוב על המונה עכשיו?<input class="amount" name="value" inputmode="decimal" placeholder="המספר שעל המונה" value="${esc(row && row.kind !== 'צריכה' ? row.value ?? '' : '')}" required></label>
+        <p class="small mut" id="rPrev"></p>
+        <label>מתי נקרא המונה?<input type="date" name="date" value="${esc(r.date)}"></label>
+        <div class="lbl">צילום המונה (לא חובה)</div><div class="receipt" id="rPhoto"></div>`
+      : `
+        <p class="mut small">למשל מתוך החשבון: כמה צרכת בתקופה.</p>
+        ${row ? '' : UI.chips('rMonth', [[pm, monthLabel(pm)], [curMonth(), monthLabel(curMonth())], ['custom', 'תקופה אחרת']], pm)}
+        <div class="bud-grid"><label><span>מתאריך</span><input type="date" name="fromDate" value="${esc(r.fromDate || pm + '-01')}"></label>
+          <label><span>עד תאריך</span><input type="date" name="toDate" value="${esc(row && row.kind === 'צריכה' ? row.date : addDays(addMonths(pm, 1) + '-01', -1))}"></label></div>
+        <label>כמה ${unitOf({ type: st.type })}?<input class="amount" name="value" inputmode="decimal" placeholder="כמות" value="${esc(row && row.kind === 'צריכה' ? row.value ?? '' : '')}" required></label>`}
+      <label>הערה<input name="note" value="${esc(r.note || '')}"></label>
+      <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>${row ? '<button class="btn danger" type="button" data-del>מחיקה</button>' : ''}<button class="btn ghost" type="button" data-close>ביטול</button></div></form>`;
+  };
+  const prevOf = (mid, date) => { const rs = Meters.readings(mid).filter(x => x.id !== r.id && x.date < (date || todayISO())); return rs[rs.length - 1]; };
+  const keepInputs = root => { const f = $('#rForm', root); if (!f) return; ['value', 'date', 'note', 'number'].forEach(k => { if (f[k]) r['_' + k] = f[k].value; }); };
+  const restore = f => { ['value', 'date', 'note'].forEach(k => { if (f[k] && r['_' + k] != null && r['_' + k] !== '') f[k].value = r['_' + k]; }); };
   const mount = root => {
-    const f = $('#rForm', root);
-    if (mode === 'reading') att = attachWidget($('#rPhoto', root), { link: r.photo, key: r.id ? Receipts.key('readings', r.id) : null, label: 'מונה', preset });
-    const info = () => {
-      const m = mid && Store.get('meters', mid);
-      if (mode === 'reading') { const p = mid && prevOf(mid, f.date.value); $('#rPrev', root).innerHTML = p ? `הקריאה הקודמת: <b>${fmtQ(Number(p.value))}</b> (${fmtDate(p.date)})` : m ? 'זו הקריאה הראשונה של המונה הזה' : ''; }
-      else $('#rUnit', root).textContent = m ? `ב${unitOf(m)}` : '';
-    };
+    const f = $('#rForm', root); restore(f);
+    if (st.mode === 'reading') att = attachWidget($('#rPhoto', root), { link: r.photo, key: r.id ? Receipts.key('readings', r.id) : null, label: 'מונה', preset: att ? null : preset });
+    const info = () => { const el = $('#rPrev', root); if (!el) return; const m = meterFor(st.addr, st.type), p = m && prevOf(m.id, f.date.value); el.innerHTML = p ? `הקריאה הקודמת: <b>${fmtQ(Number(p.value))}</b> (${fmtDate(p.date)})` : 'זו הקריאה הראשונה של המונה הזה'; };
+    const redraw = () => { keepInputs(root); $('#sheetBody').innerHTML = html(); mount($('#sheetBody')); };
     UI.bindChips(root, (n, v) => {
-      if (n === 'rMode') { const keep = { ...r, note: f.note.value }; Object.assign(r, keep); mode = v; $('#sheetBody').innerHTML = html(); mount($('#sheetBody')); }
-      if (n === 'rMeter') { mid = v; info(); }
-      if (n === 'rMonth') { State.rMonth = v; if (v !== 'custom') { f.fromDate.value = v + '-01'; f.toDate.value = addDays(addMonths(v, 1) + '-01', -1); } }
+      if (n === 'rMode') { st.mode = v; redraw(); }
+      if (n === 'rType') { st.type = v; redraw(); }
+      if (n === 'rAddr') {
+        if (v === '__new') { const name = window.prompt('שם הכתובת (למשל: בית ההורים)'); if (name && name.trim()) st.addr = Store.put('addresses', { name: name.trim(), kind: 'אחר' }).id; redraw(); return; }
+        st.addr = v; redraw();
+      }
+      if (n === 'rMonth' && v !== 'custom') { f.fromDate.value = v + '-01'; f.toDate.value = addDays(addMonths(v, 1) + '-01', -1); }
     });
     if (f.date) f.date.addEventListener('change', info);
     info(); if (!row) setTimeout(() => f.value.focus(), 120);
     f.addEventListener('submit', e => {
       e.preventDefault();
-      if (!mid) return UI.toast('נא לבחור מונה');
       const v = normNum(f.value.value); if (v === '') return UI.toast('נא להזין מספר');
+      // הכתובת והמונה (נוצרים אם צריך)
+      const addressId = st.addr || Addr.ensure();
+      let m = meterFor(addressId, st.type);
+      const number = f.number.value.trim(), people = f.people ? normNum(f.people.value) || 1 : undefined;
+      if (!m) m = Store.put('meters', { addressId, type: st.type, number, people: people || 1, discount: 0 });
+      else if (number !== (m.number || '') || (people && people !== m.people)) m = Store.put('meters', { ...m, number, ...(people ? { people } : {}) });
+      localStorage.setItem(K('lastAddr'), addressId); localStorage.setItem(K('lastMType'), st.type);
       let out;
-      if (mode === 'reading') {
-        const date = f.date.value || todayISO(), p = prevOf(mid, date);
+      if (st.mode === 'reading') {
+        const date = f.date.value || todayISO(), p = prevOf(m.id, date);
         if (p && v < Number(p.value) && !UI.confirm(`המספר קטן מהקריאה הקודמת (${p.value}). המונה הוחלף? לשמור בכל זאת?`)) return;
-        // קריאה באותו תאריך – מעדכנים אותה במקום להוסיף כפילות
-        const same = !row && Meters.readings(mid).find(x => x.date === date);
+        const same = !row && Meters.readings(m.id).find(x => x.date === date);
         if (same && !UI.confirm(`כבר יש קריאה מ-${fmtDate(date)} (${fmtQ(Number(same.value))}). לעדכן אותה ל-${fmtQ(v)}?`)) return;
-        out = { ...(same || r), meterId: mid, kind: '', fromDate: '', value: v, date, note: f.note.value.trim() || (same ? same.note : '') };
+        out = { ...(same || r), meterId: m.id, kind: '', fromDate: '', value: v, date, note: f.note.value.trim() || (same ? same.note : '') };
       } else {
         const from = f.fromDate.value, to = f.toDate.value;
         if (!from || !to || from >= to) return UI.toast('נא לבחור תקופה תקינה');
-        const same = !row && Meters.usage(mid).find(x => x.fromDate === from && x.date === to);
-        out = { ...(same || r), meterId: mid, kind: 'צריכה', fromDate: from, date: to, value: v, photo: '', note: f.note.value.trim() };
+        const same = !row && Meters.usage(m.id).find(x => x.fromDate === from && x.date === to);
+        out = { ...(same || r), meterId: m.id, kind: 'צריכה', fromDate: from, date: to, value: v, photo: '', note: f.note.value.trim() };
       }
+      Object.keys(out).filter(k => k.startsWith('_')).forEach(k => delete out[k]);
       if (!out.id) out.id = uid();
-      if (mode === 'reading') commitAttach(att, 'readings', out);
+      if (st.mode === 'reading') commitAttach(att, 'readings', out);
       Store.put('readings', out); UI.closeSheet();
-      const m = Store.get('meters', mid), lp = Meters.periods(m).filter(x => x.to === out.date).pop();
+      const lp = Meters.periods(m).filter(x => x.to === out.date).pop();
       UI.toast(lp ? `${fmtQ(lp.cons)} ${unitOf(m)} ב-${lp.days} ימים${lp.cost != null ? ' · ~' + money(lp.cost) : ''}` : 'נשמר'); render();
     });
     const del = $('[data-del]', root);
@@ -276,8 +319,8 @@ function viewVault() {
       ${items.length ? groups.map(sec).join('') : `<p class="empty small">${q ? 'לא נמצא.' : 'מקום למספרי מונים, מספר נכס בארנונה, דגמים של מכשירים, מידות ואנשי קשר לבית. הכי נוח: לצלם את מדבקת הדגם.'}</p>`}
       <p class="mut small">⚠️ לא לשמור כאן סיסמאות וקודים – הקובץ בדרייב לא מוצפן.</p></section>`;
 }
-function openVault(x, preset) {
-  const isNew = !x; x = x || { group: 'דירה', addressId: State.vAddr && State.vAddr !== 'all' ? State.vAddr : (Addr.list()[0] || {}).id || '' };
+function openVault(x, preset, defaults) {
+  const isNew = !x || !x.id; x = (x && x.id) ? x : { ...(defaults || {}), ...(x || {}) }; if (isNew && !x.group) x = { group: 'דירה', addressId: State.vAddr && State.vAddr !== 'all' ? State.vAddr : (Addr.list()[0] || {}).id || '' };
   let att = null;
   UI.openSheet(`<h2>${isNew ? 'פריט חדש בכספת' : 'עריכת פריט'}</h2><form class="form" id="vForm">
     <label>מה זה?<input name="name" value="${esc(x.name || '')}" placeholder="למשל: מספר מונה חשמל, דגם מזגן" required></label>
@@ -393,7 +436,7 @@ Cal.desired = function () {
 SEARCH_SPEC.push(['vault', '🔐 כספת', r => r.name, r => r.value || '', ['name', 'value', 'note', 'group']]);
 SEARCH_SPEC.push(['meters', '📟 מונים', r => `${r.type} ${r.number || ''}`, () => '', ['type', 'number', 'note']]);
 
-Object.assign(actions, { meterNew: () => openMeter(null), tariffEdit: () => openTariff() });
+Object.assign(actions, { meterNew: () => openReading(), tariffEdit: () => openTariff() });
 const _bindExtraHome = bindExtra;
 bindExtra = function (v) {
   _bindExtraHome(v);

@@ -25,6 +25,46 @@ const Today = {
   },
 };
 
+/* משימות קטנות להיום: מה שלא בוצע עובר אוטומטית ליום הבא עד שמסמנים */
+const Tasks = {
+  open(d) { return Store.all('tasks').filter(t => !t.status && t.date && t.date <= d); },
+  closedOn(d) { return Store.all('tasks').filter(t => t.status && t.date === d); },
+  on(d) { return Store.all('tasks').filter(t => !t.status && t.date === d); },
+};
+function tasksCard(t) {
+  const open = Tasks.open(t).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.updatedAt || '').localeCompare(b.updatedAt || ''));
+  const closed = Tasks.closedOn(t), tm = Tasks.on(addDays(t, 1));
+  const li = x => `<li data-task="${x.id}" class="${x.status === 'בוצע' ? 'done' : x.status === 'בוטל' ? 'cancel' : ''}"><span class="tk-b">${x.status === 'בוצע' ? '✓' : x.status === 'בוטל' ? '✕' : ''}</span>
+    <span class="tk-t">${esc(x.title)}${!x.status && x.date < t ? ` <small class="mut">(מ-${fmtDate(x.date)})</small>` : ''}</span></li>`;
+  return `<section class="card tasks"><div class="tx-head"><h3>✅ להיום</h3>${open.length ? `<small class="mut">${open.length} פתוחות</small>` : ''}</div>
+    <form class="tk-add" id="taskAdd"><input name="t" placeholder="משימה קטנה – למשל: לשטוף את הבית" autocomplete="off"><button class="btn primary sm" type="submit">+</button></form>
+    ${open.length || closed.length ? `<ul class="plain tk-l">${open.map(li).join('')}${closed.map(li).join('')}</ul>` : '<p class="mut small">אין משימות להיום. מה שלא יבוצע יעבור אוטומטית למחר.</p>'}
+    ${tm.length ? `<p class="mut small">למחר: ${tm.map(x => esc(x.title)).join(' · ')}</p>` : ''}</section>`;
+}
+function openTask(x) {
+  UI.openSheet(`<h2>${esc(x.title)}</h2>
+    <div class="tk-acts">
+      <button class="btn primary" data-ta="done">✓ בוצע</button>
+      <button class="btn ghost" data-ta="tomorrow">⏭️ נדחה למחר</button>
+      <button class="btn ghost" data-ta="cancel">✕ בוטל</button>
+      ${x.status ? '<button class="btn ghost" data-ta="reopen">↩️ החזרה לרשימה</button>' : ''}
+    </div>
+    <form class="form" id="tkEdit"><label>עריכת הטקסט<input name="t" value="${esc(x.title)}"></label></form>
+    <div class="form-actions"><button class="btn danger" data-ta="del">מחיקה</button><button class="btn ghost" data-close>סגירה</button></div>`, root => {
+    const f = $('#tkEdit', root);
+    const save = patch => { Store.put('tasks', { ...Store.get('tasks', x.id), title: f.t.value.trim() || x.title, ...patch }); UI.closeSheet(); render(); };
+    $$('[data-ta]', root).forEach(b => b.addEventListener('click', () => {
+      const a = b.dataset.ta;
+      if (a === 'done') save({ status: 'בוצע', date: todayISO() });
+      if (a === 'cancel') save({ status: 'בוטל', date: todayISO() });
+      if (a === 'tomorrow') { save({ status: '', date: addDays(todayISO(), 1) }); UI.toast('עבר למחר'); }
+      if (a === 'reopen') save({ status: '', date: todayISO() });
+      if (a === 'del') { Store.remove('tasks', x.id); UI.closeSheet(); render(); }
+    }));
+    f.addEventListener('submit', e => { e.preventDefault(); save({}); });
+  });
+}
+
 function viewToday() {
   const now = new Date(), h = now.getHours(), t = todayISO(), tm = addDays(t, 1);
   const greet = h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב';
@@ -78,7 +118,13 @@ function viewToday() {
     <button class="sc edit" data-open="custom" aria-label="עריכת קיצורי הדרך"><span>✎</span><small>עריכה</small></button></section>` : '';
 
   const beta = ENV.beta ? `<section class="card beta-bn"><b>🧪 גרסת בדיקות</b> – הנתונים כאן נפרדים מהאפליקציה הרגילה.${betaEmpty() ? ' <button class="btn primary sm" data-act="betaWelcome">טעינת הנתונים האמיתיים</button>' : ''}</section>` : '';
-  return beta + head + shortcuts + attHtml + agenda + bud;
+  /* הוצאות היום + קישור לסיכום החודשי האחרון */
+  const te = Store.all('expenses').filter(r => r.date === t).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const pmk = addMonths(curMonth(), -1);
+  const todayExp = `<section class="card"><div class="tx-head"><h3>💸 הוצאות היום</h3>${te.length ? `<b>${money(sum(te))}</b>` : ''}</div>
+    ${te.length ? `<ul class="plain small te-l">${te.map(r => `<li data-edit="expenses:${r.id}"><span>${catIcon(r.category)} ${esc(r.desc || r.category)}</span><b>${money(r.amount, true)}</b></li>`).join('')}</ul>` : '<p class="mut small">עוד לא נרשמו הוצאות היום.</p>'}
+    <div class="row-btns"><button class="btn ghost sm" data-short="expense">+ הוצאה</button><button class="btn ghost sm" data-open="summary">📋 הסיכום של ${monthLabel(pmk)}</button></div></section>`;
+  return beta + head + shortcuts + tasksCard(t) + attHtml + agenda + bud + todayExp;
 }
 function fmtDayLabel(d) {
   const n = daysUntil(d);
@@ -90,4 +136,7 @@ const _bindExtraToday = bindExtra;
 bindExtra = function (v) {
   _bindExtraToday(v);
   $$('[data-short]', v).forEach(b => b.addEventListener('click', () => SHORTCUTS[b.dataset.short][2]()));
+  const ta = $('#taskAdd', v);
+  if (ta) ta.addEventListener('submit', e => { e.preventDefault(); const t = ta.t.value.trim(); if (!t) return; Store.put('tasks', { date: todayISO(), title: t, status: '' }); render(); setTimeout(() => { const n = $('#taskAdd input'); if (n) n.focus(); }, 50); });
+  $$('[data-task]', v).forEach(li => li.addEventListener('click', () => openTask(Store.get('tasks', li.dataset.task))));
 };

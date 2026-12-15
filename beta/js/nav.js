@@ -17,7 +17,7 @@ const MORE_TAB = { icon: '☰', title: 'עוד', short: 'עוד' };
 /* קבוצות במסך "עוד" + תיאור קצר לכל עמוד */
 const HUB_GROUPS = [
   ['כסף', [['home', 'הוצאות, הכנסות ותקציב'], ['analysis', 'מגמות, תחזית וסיכום שנתי'], ['subs', 'חיובים קבועים ותקופות ניסיון'], ['debts', 'מי חייב למי'], ['assets', 'חיסכון, השקעות וביטוחים'],
-    ['goals', 'חיסכון ורכישות מתוכננות'], ['coupons', 'יתרות, קודים וניצול'], ['shopping', 'מה צריך לקנות'], ['unit', 'כמה עולה 100 גרם'], ['salary', 'משמרות והערכת נטו']]],
+    ['goals', 'חיסכון ורכישות מתוכננות'], ['coupons', 'יתרות, קודים וניצול'], ['shopping', 'רשימה ומחיר ליחידה'], ['salary', 'משמרות והערכת נטו']]],
   ['בית', [['meters', 'חשמל ומים לאורך זמן'], ['vault', 'מספרים, דגמים ומידות'], ['warranty', 'קבלות ותוקף אחריות'], ['car', 'טסט, ביטוח, דלק וטיפולים'], ['addresses', 'הבתים שלי']]],
   ['אישי', [['books', 'הספרייה שלי ומי שאל מה'], ['documents', 'דרכון, רישיון ותוקפים'], ['calendar', 'יומן Google ומערכת שעות']]],
   ['כלים', [['summary', 'מה היה ומה צפוי'], ['alerts', 'כל מה שדורש תשומת לב'], ['search', 'חיפוש בכל האפליקציה'], ['custom', 'סרגל, קיצורים ועמודים מוסתרים'], ['settings', 'גיבוי, מראה וייצוא']]],
@@ -45,6 +45,7 @@ const Nav = {
 /* פתיחת עמוד לפי מזהה – כלשונית אם הוא בסרגל, אחרת דרך "עוד" */
 function openPage(id) {
   if (!id) return go('more');
+  if (id === 'unit') { State.shopMode = 'unit'; id = 'shopping'; } // המחשבון נמצא בתוך קניות
   if (id === 'home' || CORE[id]) { State.sub = null; return go(id); }
   if (Nav.inBar(id)) { State.sub = null; return go(id); }
   State.sub = id; go('more');
@@ -161,8 +162,8 @@ function viewCustom() {
       <button class="btn ghost sm" data-act="tabsReset">איפוס לברירת המחדל</button></section>
     <section class="card"><h3>קיצורי דרך במסך "היום שלי"</h3>
       <div class="chips multi" id="shortSel">${Object.entries(SHORTCUTS).map(([k, [i, t]]) => `<button type="button" class="chip${short.includes(k) ? ' on' : ''}" data-val="${k}">${i} ${t}</button>`).join('')}</div></section>
-    <section class="card"><h3>עמודים מוסתרים</h3><p class="mut small">עמוד מוסתר לא מופיע ב"עוד", בסרגל ובהתראות. הנתונים שלו נשמרים.</p>
-      <div class="chips multi" id="hideSel">${customizable().filter(id => !ALWAYS_ON.includes(id) && id !== 'add').map(id => `<button type="button" class="chip${hidden.has(id) ? ' on' : ''}" data-val="${id}">${Nav.page(id).icon} ${esc(Nav.page(id).title)}</button>`).join('')}</div>
+    <section class="card"><h3>אילו עמודים להציג?</h3><p class="mut small">כל עמוד עם ✓ מופיע ב"עוד". לחיצה על עמוד שלא משתמשים בו מכבה אותו – הוא נעלם מ"עוד", מהסרגל ומההתראות (הנתונים שלו נשמרים, ואפשר להחזיר בלחיצה).</p>
+      <div class="chips multi" id="showSel">${customizable().filter(id => !ALWAYS_ON.includes(id) && !['add', 'beta'].includes(id)).map(id => `<button type="button" class="chip${hidden.has(id) ? '' : ' on'}" data-val="${id}">${Nav.page(id).icon} ${esc(Nav.page(id).title)}</button>`).join('')}</div>
       <label class="row-check"><input type="checkbox" id="modCar" ${String(Settings.get('mod_car')) === '1' ? 'checked' : ''}> 🚗 הפעלת עמוד הרכב</label></section>`;
 }
 function bindCustom(v) {
@@ -175,7 +176,13 @@ function bindCustom(v) {
   $$('[data-tabrm]', v).forEach(b => b.addEventListener('click', () => { const t = tabs().filter(x => x !== b.dataset.tabrm); save(t.length ? t : ['today']); }));
   const ta = $('#tabAdd', v); if (ta) ta.addEventListener('change', () => { if (ta.value) save([...tabs(), ta.value]); });
   const multi = (sel, key) => { const g = $(sel, v); if (!g) return; g.addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; b.classList.toggle('on'); Settings.set(key, $$('.chip.on', g).map(x => x.dataset.val).join(',')); if (key === 'ui_hidden') { renderTabs(); } }); };
-  multi('#shortSel', 'ui_short'); multi('#hideSel', 'ui_hidden');
+  multi('#shortSel', 'ui_short');
+  const ss = $('#showSel', v);
+  if (ss) ss.addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return; b.classList.toggle('on');
+    Settings.set('ui_hidden', $$('.chip', ss).filter(x => !x.classList.contains('on')).map(x => x.dataset.val).join(','));
+    UI.toast(`${Nav.page(b.dataset.val).title}: ${b.classList.contains('on') ? 'מוצג שוב' : 'הוסתר מ"עוד"'}`); renderTabs();
+  });
   const mc = $('#modCar', v); if (mc) mc.addEventListener('change', () => { Settings.set('mod_car', mc.checked ? '1' : '0'); render(); });
 }
 actions.whatsNew = () => whatsNew(true);

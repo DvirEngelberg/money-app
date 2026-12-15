@@ -27,8 +27,12 @@ const Unit = {
 };
 const fmtPer = v => v == null ? '—' : '₪' + (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2));
 
-SUBS.unit = { icon: '⚖️', title: 'מחיר ליחידה', view: () => viewUnit() };
-HUB_BADGES.unit = () => Unit.products().length || '';
+/* המחשבון הוא לשונית בתוך "קניות" */
+const _viewShoppingUnit = viewShopping;
+viewShopping = function () {
+  const mode = State.shopMode || 'list';
+  return UI.chips('shopMode', [['list', '🛒 רשימת קניות'], ['unit', '⚖️ מחיר ליחידה']], mode, 'seg') + (mode === 'unit' ? viewUnit() : _viewShoppingUnit());
+};
 
 function viewUnit() {
   const rows = State.unitRows || (State.unitRows = [{ unit: 'גרם' }, { unit: 'גרם' }]);
@@ -124,6 +128,6 @@ SEARCH_SPEC.push(['prices', '⚖️ מחירים', r => `${r.product}${r.store ?
 const _bindExtraUnit = bindExtra;
 bindExtra = function (v) {
   _bindExtraUnit(v);
-  if ((State.sub || State.tab) === 'unit') bindUnit(v);
-  UI.bindChips(v, (n, val) => { if (n === 'uBasis') { localStorage.setItem(K('unitBasis'), val); render(); } });
+  bindUnit(v);
+  UI.bindChips(v, (n, val) => { if (n === 'uBasis') { localStorage.setItem(K('unitBasis'), val); render(); } if (n === 'shopMode') { State.shopMode = val; render(); } });
 };
