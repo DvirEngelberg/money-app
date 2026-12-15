@@ -256,3 +256,10 @@ small { font-size: .78em; }
 #cpFrom { width: 100%; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); margin-top: 4px; }
 
 .form textarea { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); font: inherit; width: 100%; }
+
+.series { border: 1px solid var(--line); border-radius: 14px; margin-bottom: 8px; background: var(--card2); }
+.series-h { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; background: none; border: 0; text-align: right; }
+.series .books-l { padding: 0 12px 6px; }
+.books-l li, .loans li { align-items: center; }
+.books-l li span, .loans li span { flex: 1; cursor: pointer; }
+.loans li.late { background: var(--bad-soft); border-radius: 10px; padding-inline: 8px; }

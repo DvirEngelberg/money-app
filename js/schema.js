@@ -2,7 +2,7 @@
 'use strict';
 
 const APP = {
-  version: '1.6.0',
+  version: '1.7.0',
   folderName: 'הכסף שלי',
   fileName: 'הכסף שלי.xlsx',
 };
@@ -157,6 +157,30 @@ const TABLES = {
       ['note', 'הערה', 'str'],
     ],
   },
+  books: {
+    sheet: 'הספרייה שלי',
+    fields: [
+      ['title', 'שם הספר', 'str'],
+      ['author', 'סופר/ת', 'str'],
+      ['series', 'סדרה', 'str'],
+      ['volume', 'מספר בסדרה', 'num'],
+      ['cover', 'תמונת כריכה', 'file'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
+  loans: {
+    sheet: 'השאלות ספרים',
+    fields: [
+      ['bookId', 'מזהה ספר', 'str'],
+      ['title', 'ספר', 'str'],
+      ['borrower', 'הושאל ל', 'str'],
+      ['loanDate', 'תאריך השאלה', 'date'],
+      ['remindDate', 'תאריך תזכורת', 'date'],
+      ['returned', 'הוחזר', 'bool'],
+      ['returnDate', 'תאריך החזרה', 'date'],
+      ['note', 'הערה', 'str'],
+    ],
+  },
   classes: {
     sheet: 'מערכת שעות',
     fields: [
@@ -212,8 +236,8 @@ const COUPON_TYPES = ['קופון', 'שובר', 'גיפטקארד', 'תו קני
 const GOAL_KINDS = ['חיסכון', 'רכישה', 'חופשה', 'קרן חירום', 'אחר'];
 const SHIFT_TYPES = ['רגילה', 'שישי', 'שבת', 'חג', 'לילה'];
 /* קבצים מצורפים: איזה שדה, ובאיזו תת-תיקייה בדרייב */
-const FILE_FIELDS = { expenses: 'receipt', documents: 'file', coupons: 'file', docs: 'link' };
-const FILE_FOLDERS = { expenses: 'קבלות', documents: 'מסמכים', coupons: 'קופונים', docs: 'אחריות' };
+const FILE_FIELDS = { expenses: 'receipt', documents: 'file', coupons: 'file', docs: 'link', books: 'cover' };
+const FILE_FOLDERS = { expenses: 'קבלות', documents: 'מסמכים', coupons: 'קופונים', docs: 'אחריות', books: 'ספרים' };
 /* איפה כל קובץ יושב בדרייב: קבלות/2026/11 - נובמבר, מסמכים/<קטגוריה>, קופונים, אחריות */
 function filePath(table, row) {
   if (table === 'expenses') {
@@ -238,7 +262,7 @@ const SEMESTERS = ['א', 'ב', 'קיץ'];
 const WEEKDAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
 const SALARY_DEFAULTS = { hourlyWage: 40, creditPoints: 2.25, regHours: 8, pensionPct: 6, studyFundPct: 0, travelPerDay: 0, bankBalance: '',
   semA_start: '', semA_end: '', semB_start: '', semB_end: '', semS_start: '', semS_end: '', noClass: '',
-  cal_docs: '1', cal_coupons: '1', cal_payments: '1', cal_goals: '1', cal_warranty: '1', cal_shifts: '1', cal_classes: '1' };
+  cal_docs: '1', cal_coupons: '1', cal_payments: '1', cal_goals: '1', cal_warranty: '1', cal_shifts: '1', cal_classes: '1', cal_loans: '1' };
 
 const INCOME_TYPES = ['משכורת', 'החזר', 'מתנה', 'עבודה נוספת', 'אחר'];
 const PAY_METHODS = ['אשראי', 'מזומן', 'ביט / פייבוקס', 'העברה', 'הוראת קבע'];

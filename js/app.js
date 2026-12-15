@@ -238,11 +238,11 @@ function bindView(v) {
   v.querySelectorAll('[data-cat]').forEach(li => li.addEventListener('click', () => { State.catFilter = State.catFilter === li.dataset.cat ? null : li.dataset.cat; render(); }));
   v.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => { const [t, id] = b.dataset.edit.split(':'); openEntry(t, Store.get(t, id)); }));
   v.querySelectorAll('[data-row]').forEach(li => li.addEventListener('click', () => {
-    const [t, id] = li.dataset.row.split(':'); const titles = { investments: 'נייר ערך', savings: 'חיסכון', mortgage: 'מסלול משכנתא', insurance: 'ביטוח', docs: 'מוצר / אחריות', shopping: 'פריט', documents: 'מסמך', coupons: 'קופון / שובר', goals: 'יעד', shifts: 'משמרת' };
+    const [t, id] = li.dataset.row.split(':'); const titles = { investments: 'נייר ערך', savings: 'חיסכון', mortgage: 'מסלול משכנתא', insurance: 'ביטוח', docs: 'מוצר / אחריות', shopping: 'פריט', documents: 'מסמך', coupons: 'קופון / שובר', goals: 'יעד', shifts: 'משמרת', classes: 'שיעור', books: 'ספר', loans: 'השאלה' };
     UI.editRow(t, Store.get(t, id), titles[t], render);
   }));
   v.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
-    const t = b.dataset.add; const titles = { investments: 'נייר ערך חדש', savings: 'חיסכון חדש', mortgage: 'מסלול משכנתא', insurance: 'ביטוח חדש', docs: 'מוצר / אחריות', documents: 'מסמך חדש', coupons: 'קופון / שובר / גיפטקארד', goals: 'יעד חדש', shifts: 'משמרת חדשה' };
+    const t = b.dataset.add; const titles = { investments: 'נייר ערך חדש', savings: 'חיסכון חדש', mortgage: 'מסלול משכנתא', insurance: 'ביטוח חדש', docs: 'מוצר / אחריות', documents: 'מסמך חדש', coupons: 'קופון / שובר / גיפטקארד', goals: 'יעד חדש', shifts: 'משמרת חדשה', classes: 'שיעור חדש', books: 'ספר חדש' };
     const lastShift = Store.all('shifts').sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
     const defaults = { docs: { date: todayISO() }, investments: { valueDate: todayISO() }, savings: { valueDate: todayISO() }, coupons: { type: 'קופון' }, goals: { kind: 'חיסכון', saved: 0 },
       shifts: { date: State.month === curMonth() ? todayISO() : `${State.month}-01`, type: 'רגילה', start: lastShift ? lastShift.start : '09:00', end: lastShift ? lastShift.end : '17:00', breakMin: lastShift ? lastShift.breakMin : 30 } };
