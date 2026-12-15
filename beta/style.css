@@ -329,7 +329,8 @@ small { font-size: .78em; }
 
 /* מחיר ליחידה */
 .u-row { border: 1px solid var(--line); border-radius: 14px; padding: 10px; margin-bottom: 10px; background: var(--card2); }
-.u-row .u-name { width: 100%; border: 0; background: transparent; font-weight: 700; padding: 2px 0 6px; font-size: 1rem; }
+.u-nl { display: flex; flex-direction: column; gap: 2px; font-size: .75rem; color: var(--mut); margin-bottom: 6px; }
+.u-row .u-name { width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 1rem; font-weight: 600; }
 .u-in { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .u-in label { display: flex; flex-direction: column; gap: 2px; font-size: .75rem; color: var(--mut); }
 .u-in input, .u-in select { padding: 9px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 1rem; width: 100%; min-width: 0; }
@@ -347,6 +348,7 @@ small { font-size: .78em; }
 .dates-l li { display: flex; justify-content: space-between; padding: 4px 0; } .dates-l li.warn { color: var(--warn); font-weight: 600; } .dates-l li.neg { color: var(--bad); font-weight: 600; }
 .chart .val { fill: var(--ink2); font-weight: 600; }
 .sum-l li { padding: 4px 0; }
+.m-last { margin-top: 4px; } .m-last li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--line); } .m-last li:last-child { border-bottom: 0; }
 
 /* שיתוף */
 .share-prev { display: flex; justify-content: center; margin: 4px 0 12px; }

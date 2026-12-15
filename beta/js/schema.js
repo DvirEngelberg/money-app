@@ -273,8 +273,10 @@ const TABLES = {
     sheet: 'קריאות מונים',
     fields: [
       ['meterId', 'מזהה מונה', 'str'],
+      ['kind', 'סוג (ריק=קריאה, צריכה)', 'str'],
+      ['fromDate', 'מתאריך (בצריכה)', 'date'],
       ['date', 'תאריך', 'date'],
-      ['value', 'קריאה', 'num'],
+      ['value', 'קריאה / כמות', 'num'],
       ['photo', 'צילום', 'file'],
       ['note', 'הערה', 'str'],
     ],

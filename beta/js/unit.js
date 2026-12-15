@@ -36,7 +36,7 @@ function viewUnit() {
   const q = (State.unitQ || '').trim().toLowerCase();
   const prods = Unit.products().filter(p => !q || p.name.toLowerCase().includes(q));
   const row = (r, i) => `<div class="u-row" data-u="${i}">
-      <input class="u-name" data-f="name" placeholder="מוצר ${i + 1} (לא חובה)" value="${esc(r.name || '')}" list="uProducts" autocomplete="off">
+      <label class="u-nl"><span>שם המוצר ${i + 1} <small>(צריך כדי לשמור)</small></span><input class="u-name" data-f="name" placeholder="למשל: קפה עלית 200 גרם" value="${esc(r.name || '')}" list="uProducts" autocomplete="off"></label>
       <div class="u-in"><label><span>מחיר ₪</span><input data-f="price" inputmode="decimal" value="${esc(r.price || '')}" placeholder="${i === 0 ? '35' : ''}"></label>
         <label><span>כמות</span><input data-f="qty" inputmode="decimal" value="${esc(r.qty || '')}" placeholder="${i === 0 ? '240' : ''}"></label>
         <label><span>יחידה</span><select data-f="unit">${Object.keys(UNITS).map(u => `<option${u === r.unit ? ' selected' : ''}>${u}</option>`).join('')}</select></label></div>

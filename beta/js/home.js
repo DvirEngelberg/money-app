@@ -28,7 +28,11 @@ function viewAddresses() {
 const Meters = {
   active() { return Store.all('meters').filter(m => !m.archived && !(m.addressId && Store.get('addresses', m.addressId) && Store.get('addresses', m.addressId).archived)); },
   label(m) { return `${(METER_TYPES[m.type] || {}).icon || '📟'} ${m.type}${Addr.list().length > 1 ? ' · ' + Addr.name(m.addressId) : ''}`; },
-  readings(id) { return Store.all('readings').filter(r => r.meterId === id && r.date && r.value !== '').sort((a, b) => a.date.localeCompare(b.date)); },
+  /* קריאות מונה (המספר המצטבר) – אחת לכל תאריך */
+  readings(id) { return Store.all('readings').filter(r => r.meterId === id && r.kind !== 'צריכה' && r.date && r.value !== '').sort((a, b) => a.date.localeCompare(b.date) || (a.updatedAt || '').localeCompare(b.updatedAt || '')); },
+  /* צריכה שהוזנה ישירות (לפי חודש / חשבון) */
+  usage(id) { return Store.all('readings').filter(r => r.meterId === id && r.kind === 'צריכה' && r.date && r.value !== '').sort((a, b) => a.date.localeCompare(b.date)); },
+  entries(id) { return Store.all('readings').filter(r => r.meterId === id).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || '').localeCompare(a.updatedAt || '')); },
   userTariffs() { try { return JSON.parse(Settings.get('tariffs_user') || '[]') || []; } catch (e) { return []; } },
   tariff(type, date) {
     const list = [...(TARIFFS[type] || []), ...this.userTariffs().filter(t => t.type === type)].sort((a, b) => a.from.localeCompare(b.from));
@@ -47,23 +51,27 @@ const Meters = {
     return t.rate != null ? cons * t.rate : null;
   },
   periods(m) {
-    const rs = this.readings(m.id), out = [];
-    for (let i = 1; i < rs.length; i++) {
-      const a = rs[i - 1], b = rs[i], days = Math.max(1, Math.round((new Date(b.date) - new Date(a.date)) / 864e5));
-      const cons = Number(b.value) - Number(a.value);
-      if (cons < 0) continue; // המונה הוחלף/אופס
-      const mid = addDays(a.date, Math.floor(days / 2));
-      out.push({ from: a.date, to: b.date, days, cons, perDay: cons / days, cost: this.cost(m, cons, days, mid) });
-    }
-    return out;
+    const out = [], mk = (from, to, cons, src, incl) => { const days = Math.max(1, Math.round((new Date(to) - new Date(from)) / 864e5) + (incl ? 1 : 0)); /* בצריכה לפי חשבון – כולל יום הסיום */ out.push({ from, to, days, cons, perDay: cons / days, cost: this.cost(m, cons, days, addDays(from, Math.floor(days / 2))), src }); };
+    // מקריאות: בין כל שתי קריאות בתאריכים שונים (אם יש כמה באותו יום – האחרונה)
+    const byDate = {}; for (const r of this.readings(m.id)) byDate[r.date] = r;
+    const rs = Object.values(byDate).sort((a, b) => a.date.localeCompare(b.date));
+    for (let i = 1; i < rs.length; i++) { const cons = Number(rs[i].value) - Number(rs[i - 1].value); if (cons >= 0) mk(rs[i - 1].date, rs[i].date, cons, 'reading'); }
+    // מצריכה שהוזנה ישירות
+    for (const u of this.usage(m.id)) if (u.fromDate && u.fromDate < u.date) mk(u.fromDate, u.date, Number(u.value) || 0, 'usage', true);
+    return out.sort((a, b) => a.to.localeCompare(b.to));
+  },
+  /* צריכה יומית ממוצעת לאחרונה: תקופות מ-90 הימים האחרונים, לפחות שבוע בסך הכול */
+  recent(m) {
+    const per = this.periods(m).filter(p => p.to >= addDays(todayISO(), -90)); const days = sum(per, p => p.days);
+    if (days < 7) return null; const cons = sum(per, p => p.cons); return { perDay: cons / days, days };
   },
   /* צריכה חריגה: התקופה האחרונה גבוהה ב-40% מהחציון של עד 3 התקופות שלפניה */
   abnormal(m) {
-    const p = this.periods(m); if (p.length < 3) return null;
+    const p = this.periods(m).filter(x => x.days >= 7); if (p.length < 3) return null;
     const last = p[p.length - 1], prev = p.slice(-4, -1).map(x => x.perDay).sort((a, b) => a - b), med = prev[Math.floor(prev.length / 2)];
     return med > 0 && last.perDay > med * 1.4 ? { pct: Math.round((last.perDay / med - 1) * 100), last } : null;
   },
-  due(m) { const rs = this.readings(m.id); if (!rs.length) return false; return -daysUntil(rs[rs.length - 1].date) >= 35; },
+  due(m) { const rs = this.entries(m.id); if (!rs.length) return false; return -daysUntil(rs[0].date) >= 35; },
 };
 const unitOf = m => (METER_TYPES[m.type] || {}).unit || '';
 const fmtQ = v => v >= 100 ? Math.round(v).toLocaleString('he-IL') : v >= 1 ? (Math.round(v * 10) / 10).toLocaleString('he-IL') : (Math.round(v * 100) / 100).toLocaleString('he-IL');
@@ -98,19 +106,23 @@ function viewMeters() {
   const addrs = Addr.list(), af = State.mAddr && addrs.some(a => a.id === State.mAddr) ? State.mAddr : '';
   const ms = Meters.active().filter(m => !af || m.addressId === af);
   const card = m => {
-    const rs = Meters.readings(m.id), last = rs[rs.length - 1], per = Meters.periods(m), lp = per[per.length - 1], ab = Meters.abnormal(m);
-    const est = lp ? { cons: lp.perDay * 30.4375, cost: Meters.cost(m, lp.perDay * 30.4375, 30.4375, todayISO()) } : null;
+    const rs = Meters.readings(m.id), last = rs[rs.length - 1], per = Meters.periods(m), lp = per[per.length - 1], ab = Meters.abnormal(m), all = Meters.entries(m.id);
+    const rc = Meters.recent(m), est = rc ? { cons: rc.perDay * 30.4375, cost: Meters.cost(m, rc.perDay * 30.4375, 30.4375, todayISO()) } : null;
+    const entryLi = r => `<li data-rdedit="${r.id}"><span>${r.kind === 'צריכה' ? `🧾 צריכה ${fmtDate(r.fromDate)}–${fmtDate(r.date)}` : `📟 קריאה ${fmtDate(r.date)}`}${r.photo ? ' 📷' : ''}${r.note ? ` <small class="mut">${esc(r.note)}</small>` : ''}</span><b>${fmtQ(Number(r.value))}${r.kind === 'צריכה' ? ' ' + unitOf(m) : ''}</b></li>`;
     return `<section class="card meter"><div class="tx-head"><h3>${Meters.label(m)}</h3><button class="btn primary sm" data-reading="${m.id}">+ קריאה</button></div>
       ${m.number ? `<p class="mut small">מונה מס׳ <button class="link" data-copyval="${esc(m.number)}">${esc(m.number)}</button> · <button class="link" data-meteredit="${m.id}">עריכה</button></p>` : `<p class="mut small"><button class="link" data-meteredit="${m.id}">עריכת המונה</button></p>`}
       ${ab ? `<div class="notice warn">⚠ הצריכה בתקופה האחרונה גבוהה ב-${ab.pct}% מהרגיל. כדאי לבדוק${m.type === 'מים' ? ' אם יש דליפה' : ' מה נשאר דולק'}.</div>` : ''}
-      ${last ? `<div class="stats two in-card">
-        <div class="stat"><span>קריאה אחרונה</span><b>${fmtQ(Number(last.value))}</b><small class="mut">${fmtDate(last.date)}${Meters.due(m) ? ' · ⏰ הגיע הזמן לקרוא' : ''}</small></div>
+      ${all.length ? `<div class="stats two in-card">
+        ${last ? `<div class="stat"><span>קריאה אחרונה</span><b>${fmtQ(Number(last.value))}</b><small class="mut">${fmtDate(last.date)}${Meters.due(m) ? ' · ⏰ הגיע הזמן לקרוא' : ''}</small></div>` : ''}
         ${lp ? `<div class="stat"><span>תקופה אחרונה</span><b>${fmtQ(lp.cons)} ${unitOf(m)}</b><small class="mut">${lp.days} ימים${lp.cost != null ? ' · ~' + money(lp.cost) : ''}</small></div>` : '<div class="stat"><span>תקופה אחרונה</span><b>—</b><small class="mut">צריך עוד קריאה</small></div>'}
-        ${est ? `<div class="stat"><span>ממוצע ליום</span><b>${fmtQ(dayVal(m, lp.perDay))} ${dayUnit(m)}</b></div><div class="stat"><span>צפי לחודש</span><b>${est.cost != null ? '~' + money(est.cost) : fmtQ(est.cons) + ' ' + unitOf(m)}</b></div>` : ''}
-      </div>` : '<p class="empty small">עוד אין קריאות. הזינו את המספר שמופיע על המונה עכשיו – מהקריאה השנייה מקבלים צריכה ועלות.</p>'}
+        ${est ? `<div class="stat"><span>ממוצע ליום</span><b>${fmtQ(dayVal(m, rc.perDay))} ${dayUnit(m)}</b></div><div class="stat"><span>צפי לחודש</span><b>${est.cost != null ? '~' + money(est.cost) : fmtQ(est.cons) + ' ' + unitOf(m)}</b><small class="mut">${fmtQ(est.cons)} ${unitOf(m)}</small></div>` : ''}
+      </div>
+      ${!est && per.length ? '<p class="mut small">לצפי חודשי צריך לפחות שבוע בין קריאות.</p>' : ''}
+      <ul class="plain clickable small m-last">${all.slice(0, 3).map(entryLi).join('')}</ul>`
+      : '<p class="empty small">עוד אין נתונים. אפשר להזין את המספר שעל המונה עכשיו, או כמה צרכת בחודש מסוים (למשל מהחשבון).</p>'}
       ${meterChart(m, per)}
-      ${rs.length ? `<button class="link" data-mhist="${m.id}">${State.mHist === m.id ? 'הסתרת' : 'הצגת'} כל הקריאות (${rs.length})</button>
-        ${State.mHist === m.id ? `<ul class="plain clickable small">${[...rs].reverse().map(r => `<li data-rdedit="${r.id}"><span>${fmtDate(r.date)}${r.photo ? ' 📷' : ''}${r.note ? ' · ' + esc(r.note) : ''}</span><b>${fmtQ(Number(r.value))}</b></li>`).join('')}</ul>` : ''}` : ''}</section>`;
+      ${all.length > 3 ? `<button class="link" data-mhist="${m.id}">${State.mHist === m.id ? 'הסתרה' : `הצגת הכל (${all.length})`}</button>
+        ${State.mHist === m.id ? `<ul class="plain clickable small">${all.slice(3).map(entryLi).join('')}</ul>` : ''}` : ''}</section>`;
   };
   const tEl = Meters.tariff('חשמל', todayISO()), tW = Meters.tariff('מים', todayISO()), tWn = Meters.tariff('מים', '2099-01-01'), tEn = Meters.tariff('חשמל', '2099-01-01');
   return `${addrs.length > 1 ? UI.chips('mAddr', [['', 'הכל'], ...addrs.map(a => [a.id, a.name])], af, 'scroll') : ''}
@@ -145,46 +157,78 @@ function openMeter(m) {
       if (isNew) setTimeout(() => openReading(saved.id), 250);
     });
     const del = $('[data-del]', root);
-    if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק את המונה ואת כל הקריאות שלו?')) { Meters.readings(m.id).forEach(r => Store.remove('readings', r.id)); Store.remove('meters', m.id); UI.closeSheet(); render(); } });
+    if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק את המונה ואת כל הקריאות שלו?')) { Meters.entries(m.id).forEach(r => Store.remove('readings', r.id)); Store.remove('meters', m.id); UI.closeSheet(); render(); } });
   });
 }
 
 function openReading(meterId, row, preset) {
   const ms = Meters.active();
   if (!ms.length) return openMeter(null);
-  const r = row || { meterId: meterId || (ms.length === 1 ? ms[0].id : ''), date: todayISO() };
-  let att = null;
-  const prevOf = id => { const rs = Meters.readings(id).filter(x => x.id !== r.id && x.date <= (r.date || todayISO())); return rs[rs.length - 1]; };
-  UI.openSheet(`<h2>📟 קריאת מונה</h2><form class="form" id="rForm">
-    ${ms.length > 1 ? `<div class="lbl">איזה מונה?</div>${UI.chips('rMeter', ms.map(m => [m.id, Meters.label(m)]), r.meterId)}` : `<p class="mut">${Meters.label(ms[0])}</p>`}
-    <input class="amount" name="value" inputmode="decimal" placeholder="המספר שעל המונה" value="${esc(r.value ?? '')}" required>
-    <p class="small mut" id="rPrev"></p>
-    <label>תאריך<input type="date" name="date" value="${esc(r.date)}"></label>
-    <div class="lbl">צילום המונה (לא חובה)</div><div class="receipt" id="rPhoto"></div>
+  const r = row || { meterId: meterId || (ms.length === 1 ? ms[0].id : ''), date: todayISO(), kind: '' };
+  let mode = r.kind === 'צריכה' ? 'usage' : 'reading', att = null, mid = r.meterId;
+  const pm = addMonths(curMonth(), -1);
+  const html = () => `<h2>${row ? 'עריכה' : '📟 הזנה למונה'}</h2>
+    ${row ? '' : UI.chips('rMode', [['reading', '📟 המספר שעל המונה'], ['usage', '🧾 כמה צרכתי בתקופה']], mode, 'seg')}
+    <form class="form" id="rForm">
+    ${ms.length > 1 ? `<div class="lbl">איזה מונה?</div>${UI.chips('rMeter', ms.map(m => [m.id, Meters.label(m)]), mid)}` : `<p class="mut">${Meters.label(ms[0])}</p>`}
+    ${mode === 'reading' ? `
+      <input class="amount" name="value" inputmode="decimal" placeholder="המספר שעל המונה" value="${esc(r.kind !== 'צריכה' ? r.value ?? '' : '')}" required>
+      <p class="small mut" id="rPrev"></p>
+      <label>מתי נקרא המונה?<input type="date" name="date" value="${esc(r.date)}"></label>
+      <div class="lbl">צילום המונה (לא חובה)</div><div class="receipt" id="rPhoto"></div>`
+    : `
+      <p class="mut small">למשל מתוך חשבון החשמל או המים: כמה צרכת בתקופה (מופיע בחשבון).</p>
+      ${row ? '' : UI.chips('rMonth', [[pm, monthLabel(pm)], [curMonth(), monthLabel(curMonth())], ['custom', 'תקופה אחרת']], State.rMonth || pm)}
+      <div class="bud-grid"><label><span>מתאריך</span><input type="date" name="fromDate" value="${esc(r.fromDate || pm + '-01')}"></label>
+        <label><span>עד תאריך</span><input type="date" name="toDate" value="${esc(r.kind === 'צריכה' ? r.date : addDays(addMonths(pm, 1) + '-01', -1))}"></label></div>
+      <input class="amount" name="value" inputmode="decimal" placeholder="כמות" value="${esc(r.kind === 'צריכה' ? r.value ?? '' : '')}" required>
+      <p class="small mut" id="rUnit"></p>`}
     <label>הערה<input name="note" value="${esc(r.note || '')}"></label>
-    <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>${row ? '<button class="btn danger" type="button" data-del>מחיקה</button>' : ''}<button class="btn ghost" type="button" data-close>ביטול</button></div></form>`, root => {
+    <div class="form-actions"><button class="btn primary" type="submit">שמירה</button>${row ? '<button class="btn danger" type="button" data-del>מחיקה</button>' : ''}<button class="btn ghost" type="button" data-close>ביטול</button></div></form>`;
+  const prevOf = (id, date) => { const rs = Meters.readings(id).filter(x => x.id !== r.id && x.date < (date || todayISO())); return rs[rs.length - 1]; };
+  const mount = root => {
     const f = $('#rForm', root);
-    att = attachWidget($('#rPhoto', root), { link: r.photo, key: r.id ? Receipts.key('readings', r.id) : null, label: 'מונה', preset });
-    let mid = r.meterId;
-    const showPrev = () => { const p = mid && prevOf(mid), m = mid && Store.get('meters', mid); $('#rPrev', root).innerHTML = p ? `קריאה קודמת: <b>${fmtQ(Number(p.value))}</b> (${fmtDate(p.date)})` : m ? 'זו הקריאה הראשונה של המונה הזה' : ''; };
-    UI.bindChips(root, (n, v) => { if (n === 'rMeter') { mid = v; showPrev(); } }); showPrev();
-    if (!row) setTimeout(() => f.value.focus(), 120);
+    if (mode === 'reading') att = attachWidget($('#rPhoto', root), { link: r.photo, key: r.id ? Receipts.key('readings', r.id) : null, label: 'מונה', preset });
+    const info = () => {
+      const m = mid && Store.get('meters', mid);
+      if (mode === 'reading') { const p = mid && prevOf(mid, f.date.value); $('#rPrev', root).innerHTML = p ? `הקריאה הקודמת: <b>${fmtQ(Number(p.value))}</b> (${fmtDate(p.date)})` : m ? 'זו הקריאה הראשונה של המונה הזה' : ''; }
+      else $('#rUnit', root).textContent = m ? `ב${unitOf(m)}` : '';
+    };
+    UI.bindChips(root, (n, v) => {
+      if (n === 'rMode') { const keep = { ...r, note: f.note.value }; Object.assign(r, keep); mode = v; $('#sheetBody').innerHTML = html(); mount($('#sheetBody')); }
+      if (n === 'rMeter') { mid = v; info(); }
+      if (n === 'rMonth') { State.rMonth = v; if (v !== 'custom') { f.fromDate.value = v + '-01'; f.toDate.value = addDays(addMonths(v, 1) + '-01', -1); } }
+    });
+    if (f.date) f.date.addEventListener('change', info);
+    info(); if (!row) setTimeout(() => f.value.focus(), 120);
     f.addEventListener('submit', e => {
       e.preventDefault();
       if (!mid) return UI.toast('נא לבחור מונה');
-      const v = normNum(f.value.value); if (v === '') return UI.toast('נא להזין את הקריאה');
-      const p = prevOf(mid);
-      if (p && v < Number(p.value) && !UI.confirm(`הקריאה קטנה מהקודמת (${p.value}). המונה הוחלף? לשמור בכל זאת?`)) return;
-      const out = { ...r, meterId: mid, value: v, date: f.date.value || todayISO(), note: f.note.value.trim() };
+      const v = normNum(f.value.value); if (v === '') return UI.toast('נא להזין מספר');
+      let out;
+      if (mode === 'reading') {
+        const date = f.date.value || todayISO(), p = prevOf(mid, date);
+        if (p && v < Number(p.value) && !UI.confirm(`המספר קטן מהקריאה הקודמת (${p.value}). המונה הוחלף? לשמור בכל זאת?`)) return;
+        // קריאה באותו תאריך – מעדכנים אותה במקום להוסיף כפילות
+        const same = !row && Meters.readings(mid).find(x => x.date === date);
+        if (same && !UI.confirm(`כבר יש קריאה מ-${fmtDate(date)} (${fmtQ(Number(same.value))}). לעדכן אותה ל-${fmtQ(v)}?`)) return;
+        out = { ...(same || r), meterId: mid, kind: '', fromDate: '', value: v, date, note: f.note.value.trim() || (same ? same.note : '') };
+      } else {
+        const from = f.fromDate.value, to = f.toDate.value;
+        if (!from || !to || from >= to) return UI.toast('נא לבחור תקופה תקינה');
+        const same = !row && Meters.usage(mid).find(x => x.fromDate === from && x.date === to);
+        out = { ...(same || r), meterId: mid, kind: 'צריכה', fromDate: from, date: to, value: v, photo: '', note: f.note.value.trim() };
+      }
       if (!out.id) out.id = uid();
-      commitAttach(att, 'readings', out);
+      if (mode === 'reading') commitAttach(att, 'readings', out);
       Store.put('readings', out); UI.closeSheet();
-      const m = Store.get('meters', mid), per = Meters.periods(m), lp = per[per.length - 1];
-      UI.toast(lp && lp.to === out.date ? `${fmtQ(lp.cons)} ${unitOf(m)} ב-${lp.days} ימים${lp.cost != null ? ' · ~' + money(lp.cost) : ''}` : 'נשמר'); render();
+      const m = Store.get('meters', mid), lp = Meters.periods(m).filter(x => x.to === out.date).pop();
+      UI.toast(lp ? `${fmtQ(lp.cons)} ${unitOf(m)} ב-${lp.days} ימים${lp.cost != null ? ' · ~' + money(lp.cost) : ''}` : 'נשמר'); render();
     });
     const del = $('[data-del]', root);
-    if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק את הקריאה?')) { Store.remove('readings', r.id); Receipts.del(Receipts.key('readings', r.id)).catch(() => { }); UI.closeSheet(); render(); } });
-  });
+    if (del) del.addEventListener('click', () => { if (UI.confirm('למחוק?')) { Store.remove('readings', r.id); Receipts.del(Receipts.key('readings', r.id)).catch(() => { }); UI.closeSheet(); render(); } });
+  };
+  UI.openSheet(html(), mount);
 }
 
 function openTariff() {

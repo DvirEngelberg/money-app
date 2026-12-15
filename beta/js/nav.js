@@ -225,20 +225,56 @@ function viewBeta() {
     <p class="small">בגרסה הזו: לא מזיזים קבצים בדרייב, ויומן Google כבוי (ואם מפעילים, נוצרים יומנים נפרדים עם "(בדיקות)" בשם).</p></section>
     <section class="card"><h3>העתקת הנתונים האמיתיים</h3>
     ${real ? `<p>נמצאו בטלפון הזה ${n} רשומות של האפליקציה הרגילה. אפשר להעתיק אותן לכאן כדי לבדוק את 2.0 על הנתונים האמיתיים. <b>האפליקציה הרגילה לא משתנה.</b></p>
-      <button class="btn primary" data-act="betaImport">העתקה לגרסת הבדיקות</button>` : '<p class="mut">לא נמצאו נתונים של האפליקציה הרגילה בדפדפן הזה. אפשר לפתוח את הקישור בטלפון שבו האפליקציה מותקנת.</p>'}</section>`;
+      <button class="btn ghost" data-act="betaImport">העתקה מהטלפון</button>` : '<p class="mut small">לא נמצאו בדפדפן הזה נתונים של האפליקציה הרגילה.</p>'}
+    <p>${real ? 'או: ' : ''}קריאת הקובץ האמיתי מהדרייב (קריאה בלבד – הקובץ האמיתי לא משתנה):</p>
+    <button class="btn primary" data-act="betaImportDrive">📥 טעינה מהדרייב</button>
+    <p class="small" id="betaSt"></p></section>`;
+}
+/* טעינת נתונים לגרסת הבדיקות: מחליף את מה שיש כאן (כולל מחיקה מהקובץ של הבדיקות), בלי לגעת ביומנים האמיתיים */
+function betaLoad(tables) {
+  let n = 0;
+  for (const t of Object.keys(TABLES)) {
+    const cur = Store.data.tables[t] || {}, next = {}, base = (Store.data.base || {})[t] || {};
+    for (const r of Object.values(tables[t] || {})) {
+      if (r._del) continue;
+      if (t === 'settings' && (/^cal_id_/.test(r.key) || r.key === 'cal_enabled')) continue;
+      const row = { ...r }; delete row._del; row._dirty = true; next[row.id] = row; n++;
+    }
+    for (const r of Object.values(cur)) if (!next[r.id] && base[r.id] !== undefined) next[r.id] = { ...r, _del: true, _dirty: true }; // היה כאן קודם – יימחק גם מהקובץ של הבדיקות
+    Store.data.tables[t] = next;
+  }
+  Store.save(); Store.emit('local');
+  return n;
 }
 actions.betaImport = () => {
   let real; try { real = JSON.parse(localStorage.getItem('money.data.v1') || 'null'); } catch (e) { real = null; }
   if (!real || !UI.confirm('להחליף את הנתונים של גרסת הבדיקות בעותק של הנתונים האמיתיים?')) return;
-  let n = 0;
-  for (const t of Object.keys(TABLES)) {
-    Store.data.tables[t] = {};
-    for (const r of Object.values((real.tables || {})[t] || {})) {
-      if (r._del) continue;
-      if (t === 'settings' && (/^cal_id_/.test(r.key) || r.key === 'cal_enabled')) continue; // לא נוגעים ביומנים האמיתיים
-      const row = { ...r }; delete row._del; row._dirty = true; Store.data.tables[t][row.id] = row; n++;
-    }
-  }
-  Store.data.base = {}; Store.save(); Store.emit('local');
+  const n = betaLoad(real.tables || {});
   UI.toast(`הועתקו ${n} רשומות`); go('today');
+};
+/* קריאה בלבד של הקובץ האמיתי בדרייב (תיקיית "הכסף שלי"), והעתקה לכאן */
+actions.betaImportDrive = async () => {
+  if (!UI.confirm('לקרוא את קובץ הנתונים האמיתי מהדרייב ולהעתיק אותו לגרסת הבדיקות? הקובץ האמיתי לא ישתנה.')) return;
+  const st = $('#betaSt'); const say = t => { if (st) st.textContent = t; };
+  try {
+    if (!Drive.connected()) { say('מתחבר לגוגל...'); await Drive.connect(); if (!Drive.connected()) throw new Error('ההתחברות לא הושלמה'); }
+    else if (!Drive.token()) await Drive.requestToken(true);
+    say('מחפש את הקובץ האמיתי...');
+    const q = encodeURIComponent("name='הכסף שלי' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+    const folders = (await (await Drive.api(`/files?q=${q}&fields=files(id)`)).json()).files || [];
+    let file = null;
+    for (const fo of folders) {
+      const q2 = encodeURIComponent(`name='${APP.fileName}' and '${fo.id}' in parents and trashed=false`);
+      const fl = (await (await Drive.api(`/files?q=${q2}&fields=files(id,modifiedTime)`)).json()).files || [];
+      if (fl.length) { file = fl[0]; break; }
+    }
+    if (!file) throw new Error('לא נמצא הקובץ "הכסף שלי.xlsx" בתיקייה "הכסף שלי"');
+    say('מוריד...');
+    const parsed = XL.parse(await (await Drive.api(`/files/${file.id}?alt=media`)).arrayBuffer());
+    if (!parsed.foundSheets) throw new Error('הקובץ לא במבנה הצפוי');
+    const n = betaLoad(parsed.tables);
+    say(`✓ הועתקו ${n} רשומות. שומר בתיקיית הבדיקות...`);
+    await Drive.sync({ interactive: true });
+    UI.toast(`הועתקו ${n} רשומות מהדרייב`); go('today');
+  } catch (e) { console.error(e); say('לא הצליח: ' + e.message); UI.toast('הייבוא לא הצליח: ' + e.message); }
 };
