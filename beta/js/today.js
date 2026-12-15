@@ -31,15 +31,17 @@ const Tasks = {
   closedOn(d) { return Store.all('tasks').filter(t => t.status && t.date === d); },
   on(d) { return Store.all('tasks').filter(t => !t.status && t.date === d); },
 };
-function tasksCard(t) {
-  const open = Tasks.open(t).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.updatedAt || '').localeCompare(b.updatedAt || ''));
+function tasksCard(t, real = todayISO()) {
+  const past = t < real, future = t > real;
+  const open = (t === real ? Tasks.open(t) : Tasks.on(t)).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.updatedAt || '').localeCompare(b.updatedAt || ''));
   const closed = Tasks.closedOn(t), tm = Tasks.on(addDays(t, 1));
   const li = x => `<li data-task="${x.id}" class="${x.status === 'בוצע' ? 'done' : x.status === 'בוטל' ? 'cancel' : ''}"><span class="tk-b">${x.status === 'בוצע' ? '✓' : x.status === 'בוטל' ? '✕' : ''}</span>
-    <span class="tk-t">${esc(x.title)}${!x.status && x.date < t ? ` <small class="mut">(מ-${fmtDate(x.date)})</small>` : ''}</span></li>`;
-  return `<section class="card tasks"><div class="tx-head"><h3>✅ להיום</h3>${open.length ? `<small class="mut">${open.length} פתוחות</small>` : ''}</div>
-    <form class="tk-add" id="taskAdd"><input name="t" placeholder="משימה קטנה – למשל: לשטוף את הבית" autocomplete="off"><button class="btn primary sm" type="submit">+</button></form>
-    ${open.length || closed.length ? `<ul class="plain tk-l">${open.map(li).join('')}${closed.map(li).join('')}</ul>` : '<p class="mut small">אין משימות להיום. מה שלא יבוצע יעבור אוטומטית למחר.</p>'}
-    ${tm.length ? `<p class="mut small">למחר: ${tm.map(x => esc(x.title)).join(' · ')}</p>` : ''}</section>`;
+    <span class="tk-t">${esc(x.title)}${!x.status && x.date < t ? ` <small class="mut">(מ-${fmtDate(x.date)})</small>` : ''}${past && !x.status ? ' <small class="mut">(עברה להיום)</small>' : ''}</span></li>`;
+  const title = t === real ? 'להיום' : future ? `ל${t === addDays(real, 1) ? 'מחר' : fmtDate(t)}` : t === addDays(real, -1) ? 'אתמול' : `ב-${fmtDate(t)}`;
+  return `<section class="card tasks"><div class="tx-head"><h3>✅ ${title}</h3>${open.length && !past ? `<small class="mut">${open.length} פתוחות</small>` : ''}</div>
+    ${past ? '' : `<form class="tk-add" id="taskAdd" data-date="${t}"><input name="t" placeholder="${future ? 'משימה ליום הזה' : 'משימה קטנה – למשל: לשטוף את הבית'}" autocomplete="off"><button class="btn primary sm" type="submit">+</button></form>`}
+    ${open.length || closed.length ? `<ul class="plain tk-l">${open.map(li).join('')}${closed.map(li).join('')}</ul>` : `<p class="mut small">${past ? 'אין משימות מהיום הזה.' : future ? 'אין משימות ליום הזה.' : 'אין משימות להיום. מה שלא יבוצע יעבור אוטומטית למחר.'}</p>`}
+    ${tm.length && t === real ? `<p class="mut small">למחר: ${tm.map(x => esc(x.title)).join(' · ')}</p>` : ''}</section>`;
 }
 function openTask(x) {
   UI.openSheet(`<h2>${esc(x.title)}</h2>
@@ -66,15 +68,21 @@ function openTask(x) {
 }
 
 function viewToday() {
-  const now = new Date(), h = now.getHours(), t = todayISO(), tm = addDays(t, 1);
+  const now = new Date(), h = now.getHours(), real = todayISO();
+  const t = State.todayDate && State.todayDate !== real ? State.todayDate : real, isToday = t === real, tm = addDays(t, 1), dObj = new Date(t + 'T12:00:00');
   const greet = h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב';
-  let heb = ''; try { heb = new Intl.DateTimeFormat('he-u-ca-hebrew', { day: 'numeric', month: 'long' }).format(now); } catch (e) { }
-  const greg = now.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
-  const head = `<section class="today-head"><h2>${greet} 👋</h2><p class="mut">${greg}${heb ? ' · ' + heb : ''}</p></section>`;
+  let heb = ''; try { heb = new Intl.DateTimeFormat('he-u-ca-hebrew', { day: 'numeric', month: 'long' }).format(dObj); } catch (e) { }
+  const greg = dObj.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+  const rel = d => { const n = daysUntil(d); return n === 0 ? 'היום' : n === -1 ? 'אתמול' : n === 1 ? 'מחר' : n === -2 ? 'שלשום' : n === 2 ? 'מחרתיים' : new Date(d + 'T12:00:00').toLocaleDateString('he-IL', { weekday: 'long' }); };
+  const head = `<section class="today-head"><div class="day-nav">
+      <button class="icon-btn" data-tday="${addDays(t, -1)}" aria-label="יום קודם">›</button>
+      <label class="day-label"><h2>${isToday ? greet + ' 👋' : rel(t)}</h2><input type="date" id="dayPick" value="${t}" aria-label="בחירת יום"></label>
+      <button class="icon-btn" data-tday="${tm}" aria-label="יום הבא">‹</button></div>
+    <p class="mut center">${greg}${heb ? ' · ' + heb : ''}${isToday ? '' : ` · <button class="link" data-tday="">חזרה להיום</button>`}</p></section>`;
 
   /* דורש טיפול */
   const att = Today.attention();
-  const attHtml = att.length ? `<section class="card att"><div class="tx-head"><h3>דורש טיפול</h3>${att.length > 4 ? `<button class="link" data-open="alerts">הכל (${att.length})</button>` : ''}</div>
+  const attHtml = !isToday ? '' : att.length ? `<section class="card att"><div class="tx-head"><h3>דורש טיפול</h3>${att.length > 4 ? `<button class="link" data-open="alerts">הכל (${att.length})</button>` : ''}</div>
     <ul class="plain att-l">${att.slice(0, 4).map(a => `<li class="al-${a.lvl}" ${a.go ? `data-open="${a.go}"` : a.goJson ? `data-go="${esc(a.goJson)}"` : ''}><span class="ai">${a.icon}</span><span class="at">${a.html}</span>${a.btns ? `<span class="ab">${a.btns}</span>` : ''}</li>`).join('')}</ul></section>`
     : `<section class="card att ok"><p>✓ אין שום דבר דחוף. יום טוב!</p></section>`;
 
@@ -84,7 +92,7 @@ function viewToday() {
   if (hasClasses) {
     const day = (d, label) => {
       const items = Today.agenda(d);
-      const cur = d === t ? `${pad(h)}:${pad(now.getMinutes())}` : '';
+      const cur = d === real ? `${pad(h)}:${pad(now.getMinutes())}` : '';
       return `<div class="ag-day"><div class="ag-h">${label}</div>${items.length ? `<ul class="plain ag-l">${items.map(x => {
         const past = cur && x.b && x.b <= cur, live = cur && x.a <= cur && (!x.b || x.b > cur);
         return `<li class="${past ? 'past' : ''}${live ? ' live' : ''}${x.shift ? ' shift' : ''}"><span class="ag-t">${x.a || ''}${x.b ? '–' + x.b : ''}</span><span><b>${esc(x.t)}</b>${x.k ? ` <small class="mut">${esc(x.k)}</small>` : ''}${x.loc ? `<br><small class="mut">📍 ${esc(x.loc)}</small>` : ''}</span>${live ? '<span class="badge ok">עכשיו</span>' : ''}</li>`;
@@ -96,12 +104,13 @@ function viewToday() {
       if (n) next = `<p class="small">⏭️ השיעור הבא: <b>${esc(n.c.name)}</b> · ${fmtDayLabel(n.d)} ${n.c.start}</p>`;
     }
     agenda = `<section class="card"><div class="tx-head"><h3>📚 לימודים</h3><button class="link" data-open="calendar">מערכת שעות</button></div>
-      ${next || `<div class="ag-grid">${day(t, 'היום')}${day(tm, 'מחר')}</div>`}</section>`;
+      ${next || `<div class="ag-grid">${day(t, rel(t))}${day(tm, rel(tm))}</div>`}</section>`;
   }
 
   /* תקציב */
   const s = Calc.month(curMonth());
-  let bud;
+  let bud = '';
+  if (isToday) {
   if (s.budget == null) bud = `<section class="card bud-mini" data-open="home"><div class="tx-head"><h3>💰 החודש</h3><span class="mut small">לכל ההוצאות ←</span></div>
     <p>הוצאת עד עכשיו <b>${money(s.total)}</b>. לא הוגדר תקציב לחודש הזה.</p></section>`;
   else {
@@ -110,6 +119,7 @@ function viewToday() {
       <div class="bm-row"><span>הוצאת <b>${money(s.total)}</b> מתוך ${money(s.budget)}</span>${s.left >= 0 ? `<b class="pos">נשארו ${money(s.left)}</b>` : `<b class="neg">חריגה ${money(-s.left)}</b>`}</div>
       <div class="pace ${ratio > 1 ? 'over' : ''}">${UI.bar(ratio)}<span class="today" style="right:${Math.min(100, (s.expected / s.budget) * 100)}%"></span></div>
       ${s.left > 0 ? `<p class="mut small">אפשר להוציא בערך ${money(s.left / daysLeft)} ליום עד סוף החודש</p>` : ''}</section>`;
+  }
   }
 
   /* קיצורי דרך */
@@ -121,10 +131,10 @@ function viewToday() {
   /* הוצאות היום + קישור לסיכום החודשי האחרון */
   const te = Store.all('expenses').filter(r => r.date === t).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   const pmk = addMonths(curMonth(), -1);
-  const todayExp = `<section class="card"><div class="tx-head"><h3>💸 הוצאות היום</h3>${te.length ? `<b>${money(sum(te))}</b>` : ''}</div>
-    ${te.length ? `<ul class="plain small te-l">${te.map(r => `<li data-edit="expenses:${r.id}"><span>${catIcon(r.category)} ${esc(r.desc || r.category)}</span><b>${money(r.amount, true)}</b></li>`).join('')}</ul>` : '<p class="mut small">עוד לא נרשמו הוצאות היום.</p>'}
-    <div class="row-btns"><button class="btn ghost sm" data-short="expense">+ הוצאה</button><button class="btn ghost sm" data-open="summary">📋 הסיכום של ${monthLabel(pmk)}</button></div></section>`;
-  return beta + head + shortcuts + tasksCard(t) + attHtml + agenda + bud + todayExp;
+  const todayExp = `<section class="card"><div class="tx-head"><h3>💸 ${isToday ? 'הוצאות היום' : `הוצאות ${rel(t) === 'אתמול' || rel(t) === 'מחר' ? rel(t) : 'ב-' + fmtDate(t)}`}</h3>${te.length ? `<b>${money(sum(te))}</b>` : ''}</div>
+    ${te.length ? `<ul class="plain small te-l">${te.map(r => `<li data-edit="expenses:${r.id}"><span>${catIcon(r.category)} ${esc(r.desc || r.category)}</span><b>${money(r.amount, true)}</b></li>`).join('')}</ul>` : `<p class="mut small">${isToday ? 'עוד לא נרשמו הוצאות היום.' : 'לא נרשמו הוצאות ביום הזה.'}</p>`}
+    <div class="row-btns"><button class="btn ghost sm" data-expday="${t}">+ הוצאה${isToday ? '' : ' ליום הזה'}</button><button class="btn ghost sm" data-open="summary">📋 הסיכום של ${monthLabel(pmk)}</button></div></section>`;
+  return beta + head + (isToday ? shortcuts : '') + tasksCard(t, real) + attHtml + agenda + bud + todayExp;
 }
 function fmtDayLabel(d) {
   const n = daysUntil(d);
@@ -137,6 +147,9 @@ bindExtra = function (v) {
   _bindExtraToday(v);
   $$('[data-short]', v).forEach(b => b.addEventListener('click', () => SHORTCUTS[b.dataset.short][2]()));
   const ta = $('#taskAdd', v);
-  if (ta) ta.addEventListener('submit', e => { e.preventDefault(); const t = ta.t.value.trim(); if (!t) return; Store.put('tasks', { date: todayISO(), title: t, status: '' }); render(); setTimeout(() => { const n = $('#taskAdd input'); if (n) n.focus(); }, 50); });
+  if (ta) ta.addEventListener('submit', e => { e.preventDefault(); const t = ta.t.value.trim(); if (!t) return; Store.put('tasks', { date: ta.dataset.date || todayISO(), title: t, status: '' }); render(); setTimeout(() => { const n = $('#taskAdd input'); if (n) n.focus(); }, 50); });
+  $$('[data-tday]', v).forEach(b => b.addEventListener('click', () => { State.todayDate = b.dataset.tday || null; render(); window.scrollTo(0, 0); }));
+  const dp = $('#dayPick', v); if (dp) dp.addEventListener('change', () => { if (dp.value) { State.todayDate = dp.value; render(); } });
+  $$('[data-expday]', v).forEach(b => b.addEventListener('click', () => openEntry('expenses', { date: b.dataset.expday })));
   $$('[data-task]', v).forEach(li => li.addEventListener('click', () => openTask(Store.get('tasks', li.dataset.task))));
 };

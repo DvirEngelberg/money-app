@@ -65,6 +65,7 @@ function renderTabs() {
   $$('button', nav).forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.tab;
     if (id === 'add') return openEntry('expenses');
+    if (id === 'today') State.todayDate = null; // לחיצה על "היום" מחזירה תמיד להיום
     State.sub = null; go(id);
   }));
 }

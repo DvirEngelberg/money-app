@@ -369,3 +369,9 @@ small { font-size: .78em; }
 .tk-l li.done .tk-t, .tk-l li.cancel .tk-t { text-decoration: line-through; color: var(--mut); }
 .tk-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
 .te-l li { display: flex; justify-content: space-between; padding: 5px 0; cursor: pointer; }
+
+.day-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.day-label { position: relative; flex: 1; text-align: center; cursor: pointer; }
+.day-label h2 { font-size: 1.35rem; font-weight: 800; }
+.day-label input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.today-head p { margin-top: 4px; }
