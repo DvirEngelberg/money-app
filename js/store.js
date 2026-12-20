@@ -83,6 +83,7 @@ const XL = {
         if (!any) continue;
         if (t === 'budgets' && typeof raw.month === 'number') raw.month = excelSerialToISO(raw.month).slice(0, 7);
         const r = normRow(t, raw);
+        if (r.id && (/^(__proto__|constructor|prototype)$/.test(String(r.id)) || !/^[^\u0000-\u001f<>"'`]{1,80}$/.test(String(r.id)))) r.id = ''; // מזהה מסוכן/לא תקין מהקובץ – מקבל מזהה חדש
         if (!r.id) { r.id = uid(); res.hadMissingIds = true; }
         if (res.tables[t][r.id]) { r.id = uid(); res.hadMissingIds = true; } // מזהה כפול (שורה שהועתקה)
         res.tables[t][r.id] = r;
@@ -121,7 +122,7 @@ const XL = {
         const v = r[k];
         if (types[i] === 'bool') return v ? 'כן' : '';
         if (types[i] === 'date' && v && /^\d{4}-\d{2}-\d{2}$/.test(v)) return { t: 'n', v: isoToExcelSerial(v), z: 'dd/mm/yyyy' };
-        if ((types[i] === 'file' || k === 'link') && /^https?:\/\//.test(v || '')) return { t: 's', v, l: { Target: v, Tooltip: 'פתיחה' } };
+        if ((types[i] === 'file' || k === 'link') && safeUrl(v)) return { t: 's', v, l: { Target: v, Tooltip: 'פתיחה' } };
         return v === undefined ? '' : v;
       }));
       const ws = XLSX.utils.aoa_to_sheet(aoa);

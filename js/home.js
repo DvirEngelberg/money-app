@@ -129,7 +129,7 @@ function viewMeters() {
     const rs = Meters.readings(m.id), last = rs[rs.length - 1], per = Meters.periods(m), lp = per[per.length - 1], ab = Meters.abnormal(m), all = Meters.entries(m.id);
     const rc = Meters.recent(m), est = rc ? { cons: rc.perDay * 30.4375, cost: Meters.cost(m, rc.perDay * 30.4375, 30.4375, todayISO()) } : null;
     const entryLi = r => `<li data-rdedit="${r.id}"><span>${r.kind === 'צריכה' ? `🧾 צריכה ${fmtDate(r.fromDate)}–${fmtDate(r.date)}` : `📟 קריאה ${fmtDate(r.date)}`}${r.photo ? ' 📷' : ''}${r.note ? ` <small class="mut">${esc(r.note)}</small>` : ''}</span><b>${fmtQ(Number(r.value))}${r.kind === 'צריכה' ? ' ' + unitOf(m) : ''}</b></li>`;
-    return `<section class="card meter"><div class="tx-head"><h3>${Meters.label(m)}</h3><button class="btn primary sm" data-reading="${m.id}">+ קריאה</button></div>
+    return `<section class="card meter"><div class="tx-head"><h3>${esc(Meters.label(m))}</h3><button class="btn primary sm" data-reading="${m.id}">+ קריאה</button></div>
       ${m.number ? `<p class="mut small">מונה מס׳ <button class="link" data-copyval="${esc(m.number)}">${esc(m.number)}</button> · <button class="link" data-meteredit="${m.id}">עריכה</button></p>` : `<p class="mut small"><button class="link" data-meteredit="${m.id}">עריכת המונה</button></p>`}
       ${ab ? `<div class="notice warn">⚠ הצריכה בתקופה האחרונה גבוהה ב-${ab.pct}% מהרגיל. כדאי לבדוק${m.type === 'מים' ? ' אם יש דליפה' : ' מה נשאר דולק'}.</div>` : ''}
       ${all.length ? `<div class="stats two in-card">
@@ -311,8 +311,8 @@ function viewVault() {
   if (q) items = items.filter(x => `${x.name} ${x.value} ${x.note} ${x.group}`.toLowerCase().includes(q));
   const groups = [...VAULT_GROUPS, ...new Set(items.map(x => x.group).filter(g => g && !VAULT_GROUPS.includes(g)))];
   const sec = g => { const l = items.filter(x => (x.group || 'כללי') === g).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'he')); if (!l.length) return '';
-    return `<h4 class="v-h">${g}</h4><ul class="plain vault-l">${l.map(x => `<li><span data-vedit="${x.id}"><b>${esc(x.name)}</b>${af === 'all' && addrs.length > 1 && x.addressId ? ` <small class="badge">${esc(Addr.name(x.addressId))}</small>` : ''}${x.note ? `<br><small class="mut">${esc(x.note)}</small>` : ''}</span>
-      ${x.value ? `<button class="v-val" data-copyval="${esc(x.value)}" title="העתקה">${esc(x.value)} <span>⧉</span></button>` : ''}${x.photo ? `<a class="icon-btn sm" href="${esc(x.photo)}" target="_blank" rel="noopener" aria-label="צילום">📷</a>` : Receipts.isPending(Receipts.key('vault', x.id)) ? '<span class="mut small">📷⟳</span>' : ''}</li>`).join('')}</ul>`; };
+    return `<h4 class="v-h">${esc(g)}</h4><ul class="plain vault-l">${l.map(x => `<li><span data-vedit="${x.id}"><b>${esc(x.name)}</b>${af === 'all' && addrs.length > 1 && x.addressId ? ` <small class="badge">${esc(Addr.name(x.addressId))}</small>` : ''}${x.note ? `<br><small class="mut">${esc(x.note)}</small>` : ''}</span>
+      ${x.value ? `<button class="v-val" data-copyval="${esc(x.value)}" title="העתקה">${esc(x.value)} <span>⧉</span></button>` : ''}${safeUrl(x.photo) ? `<a class="icon-btn sm" href="${esc(safeUrl(x.photo))}" target="_blank" rel="noopener noreferrer" aria-label="צילום">📷</a>` : Receipts.isPending(Receipts.key('vault', x.id)) ? '<span class="mut small">📷⟳</span>' : ''}</li>`).join('')}</ul>`; };
   return `<form class="card add-line" id="vSearch"><input name="q" type="search" placeholder="🔍 חיפוש: מספר מונה, דגם, מידה..." value="${esc(State.vQ || '')}"></form>
     ${addrs.length > 1 || Store.all('vault').some(x => !x.addressId) && addrs.length ? UI.chips('vAddr', [['all', 'הכל'], ...addrs.map(a => [a.id, a.name]), ['', 'כללי / אישי']], af, 'scroll') : ''}
     <section class="card"><div class="tx-head"><h3>🔐 הפרטים שלי</h3><button class="btn primary sm" data-add="vault">+ פריט</button></div>
@@ -450,7 +450,8 @@ bindExtra = function (v) {
   $$('[data-copyval]', v).forEach(b => b.addEventListener('click', async e => {
     e.stopPropagation();
     try { await navigator.clipboard.writeText(b.dataset.copyval); } catch (err) { const t = document.createElement('textarea'); t.value = b.dataset.copyval; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
-    UI.toast('הועתק ✓');
+    UI.toast('הועתק ✓ (יימחק מהלוח בעוד דקה)');
+    clearTimeout(window._clipT); window._clipT = setTimeout(() => { try { if (document.hasFocus()) navigator.clipboard.writeText(''); } catch (err) { } }, 60000);
   }));
   UI.bindChips(v, (n, val) => { if (n === 'mAddr') { State.mAddr = val; render(); } if (n === 'vAddr') { State.vAddr = val; render(); } });
   const vs = $('#vSearch', v);

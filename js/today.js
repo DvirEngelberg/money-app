@@ -95,13 +95,13 @@ function viewToday() {
       const cur = d === real ? `${pad(h)}:${pad(now.getMinutes())}` : '';
       return `<div class="ag-day"><div class="ag-h">${label}</div>${items.length ? `<ul class="plain ag-l">${items.map(x => {
         const past = cur && x.b && x.b <= cur, live = cur && x.a <= cur && (!x.b || x.b > cur);
-        return `<li class="${past ? 'past' : ''}${live ? ' live' : ''}${x.shift ? ' shift' : ''}"><span class="ag-t">${x.a || ''}${x.b ? '–' + x.b : ''}</span><span><b>${esc(x.t)}</b>${x.k ? ` <small class="mut">${esc(x.k)}</small>` : ''}${x.loc ? `<br><small class="mut">📍 ${esc(x.loc)}</small>` : ''}</span>${live ? '<span class="badge ok">עכשיו</span>' : ''}</li>`;
+        return `<li class="${past ? 'past' : ''}${live ? ' live' : ''}${x.shift ? ' shift' : ''}"><span class="ag-t">${esc(x.a || '')}${x.b ? '–' + esc(x.b) : ''}</span><span><b>${esc(x.t)}</b>${x.k ? ` <small class="mut">${esc(x.k)}</small>` : ''}${x.loc ? `<br><small class="mut">📍 ${esc(x.loc)}</small>` : ''}</span>${live ? '<span class="badge ok">עכשיו</span>' : ''}</li>`;
       }).join('')}</ul>` : '<p class="mut small">אין שיעורים</p>'}</div>`;
     };
     let next = '';
     if (!Today.agenda(t).length && !Today.agenda(tm).length) {
       const n = Today.nextClass(t);
-      if (n) next = `<p class="small">⏭️ השיעור הבא: <b>${esc(n.c.name)}</b> · ${fmtDayLabel(n.d)} ${n.c.start}</p>`;
+      if (n) next = `<p class="small">⏭️ השיעור הבא: <b>${esc(n.c.name)}</b> · ${fmtDayLabel(n.d)} ${esc(n.c.start)}</p>`;
     }
     agenda = `<section class="card"><div class="tx-head"><h3>📚 לימודים</h3><button class="link" data-open="calendar">מערכת שעות</button></div>
       ${next || `<div class="ag-grid">${day(t, rel(t))}${day(tm, rel(tm))}</div>`}</section>`;

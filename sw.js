@@ -1,9 +1,9 @@
 /* Service worker – עבודה גם בלי אינטרנט + קבלת קבצים משיתוף ("שתף" ← הכסף שלי) */
 const BETA = /\/beta\//.test(self.location.pathname);
 const PREFIX = BETA ? 'money-beta-' : 'money-v';
-const CACHE = PREFIX + '2.0.0';
+const CACHE = PREFIX + '2.0.1';
 const SHARE_CACHE = (BETA ? 'money-beta' : 'money') + '-share';
-const SHELL = ['./', 'index.html', 'style.css', 'config.js', 'manifest.json', 'privacy.html', 'vendor/xlsx.full.min.js', 'vendor/jszip.min.js',
+const SHELL = ['./', 'index.html', 'js/boot.js', 'style.css', 'config.js', 'manifest.json', 'privacy.html', 'vendor/xlsx.full.min.js', 'vendor/jszip.min.js',
   'js/schema.js', 'js/store.js', 'js/drive.js', 'js/receipts.js', 'js/calendar.js', 'js/calc.js', 'js/ui.js', 'js/app.js', 'js/extra.js', 'js/books.js',
   'js/debts.js', 'js/subs.js', 'js/unit.js', 'js/home.js', 'js/summary.js', 'js/today.js', 'js/share.js', 'js/export.js', 'js/privacy.js', 'js/nav.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
@@ -18,7 +18,9 @@ self.addEventListener('fetch', e => {
   if (e.request.method === 'POST' && u.pathname.endsWith('/share-target')) {
     e.respondWith((async () => {
       try {
-        const fd = await e.request.formData(), files = fd.getAll('files').filter(f => f && f.size);
+        const fd = await e.request.formData();
+        // רק תמונות רגילות ו-PDF עד 25MB (SVG ואחרים נדחים)
+        const files = fd.getAll('files').filter(f => f && f.size && f.size <= 25 * 1048576 && (/^image\/(jpeg|png|webp|gif|heic|heif|bmp)$/i.test(f.type || '') || f.type === 'application/pdf'));
         const c = await caches.open(SHARE_CACHE);
         for (const k of await c.keys()) await c.delete(k);
         let i = 0;

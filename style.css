@@ -381,3 +381,4 @@ html.blur .mb { filter: blur(7px); user-select: none; -webkit-user-select: none;
 html.blur svg .mb { filter: none; opacity: 0; }
 html.blur input.amount, html.blur .u-in input, html.blur .cp-amt, html.blur .sh-l input, html.blur .v-val { filter: blur(7px); }
 #blurBtn.on { background: var(--gold-soft); border-color: var(--gold); }
+.danger-t { color: var(--bad); }

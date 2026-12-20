@@ -53,7 +53,7 @@ function viewSummary() {
     ${top.length ? `<p class="small">הכי הרבה הלך על: ${top.map(c => `${c.icon} ${esc(c.name)} ${money(c.spent)}`).join(' · ')}</p>` : ''}
     ${over.length ? `<p class="small neg">⛔ חריגה ב: ${over.map(c => `${esc(c.name)} (${money(c.spent - c.budget)})`).join(', ')}</p>` : ''}
     ${s.oneTime ? `<p class="mut small">מתוכן חד-פעמיות: ${money(s.oneTime)}</p>` : ''}
-    ${mtr.length ? `<p class="small">${mtr.map(x => `${(METER_TYPES[x.m.type] || {}).icon} ${x.m.type}: ${fmtQ(x.cons)} ${unitOf(x.m)}${x.cost ? ` (~${money(x.cost)})` : ''}`).join(' · ')}</p>` : ''}</section>`;
+    ${mtr.length ? `<p class="small">${mtr.map(x => `${(METER_TYPES[x.m.type] || {}).icon || '📟'} ${esc(x.m.type)}: ${fmtQ(x.cons)} ${unitOf(x.m)}${x.cost ? ` (~${money(x.cost)})` : ''}`).join(' · ')}</p>` : ''}</section>`;
 
   /* מה צפוי – תמיד לחודש שאחרי החודש המוצג */
   const fixed = Summary.upcomingFixed(next);

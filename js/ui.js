@@ -38,7 +38,7 @@ const UI = {
   chips(name, options, value, extraCls = '') {
     return `<div class="chips ${extraCls}" data-chips="${name}">${options.map(o => {
       const [val, label] = Array.isArray(o) ? o : [o, o];
-      return `<button type="button" class="chip${val === value ? ' on' : ''}" data-val="${esc(val)}">${label}</button>`;
+      return `<button type="button" class="chip${val === value ? ' on' : ''}" data-val="${esc(val)}">${esc(label)}</button>`; // גם התווית מסוננת – יכולה להגיע מהנתונים
     }).join('')}</div>`;
   },
   bindChips(root, onPick) {

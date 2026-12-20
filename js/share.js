@@ -10,12 +10,15 @@ const Share = {
       for (let i = 0; i < n; i++) {
         const r = await c.match(`shared/${i}`); if (!r) continue;
         const blob = await r.blob(), fname = decodeURIComponent(r.headers.get('X-Name') || '');
+        const typed = new Blob([blob], { type: r.headers.get('Content-Type') || blob.type });
+        if (!FILE_OK(typed)) { this.rejected = (this.rejected || 0) + 1; continue; }
         this.queue.push({ blob: new Blob([blob], { type: r.headers.get('Content-Type') || blob.type }), name: fname });
       }
       for (const k of await c.keys()) await c.delete(k);
     } catch (e) { console.warn('share read failed', e); }
     this.total = this.queue.length;
-    if (!this.total) return UI.toast('לא התקבל קובץ. אפשר לשתף תמונה או PDF.');
+    if (this.rejected) UI.toast(`${this.rejected} קבצים לא נקלטו – אפשר לשתף רק תמונה או PDF עד 25MB`);
+    if (!this.total) return this.rejected ? null : UI.toast('לא התקבל קובץ. אפשר לשתף תמונה או PDF.');
     this.next();
   },
   async next() {

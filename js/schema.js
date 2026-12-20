@@ -9,7 +9,7 @@ const ENV = (() => {
 const K = k => ENV.ns + k; // מפתח אחסון מקומי לפי סביבה
 
 const APP = {
-  version: '2.0.0',
+  version: '2.0.1',
   schema: 2, // גרסת מבנה הקובץ. גרסה ישנה לא תעלה קובץ שנכתב במבנה חדש יותר
   folderName: 'הכסף שלי' + (ENV.beta ? ' – בדיקות' : ''),
   fileName: 'הכסף שלי.xlsx',
@@ -413,7 +413,7 @@ const SALARY_DEFAULTS = { hourlyWage: 40, creditPoints: 2.25, regHours: 8, pensi
   semA_start: '', semA_end: '', semB_start: '', semB_end: '', semS_start: '', semS_end: '', noClass: '',
   cal_docs: '1', cal_coupons: '1', cal_payments: '1', cal_goals: '1', cal_warranty: '1', cal_shifts: '1', cal_classes: '1', cal_loans: '1',
   // 2.0
-  cal_subs: '1', cal_summary: '1', cal_car: '1',
+  cal_subs: '1', cal_summary: '1', cal_car: '1', cal_amounts: '1',
   ui_tabs: 'today,home,add,books,more', ui_hidden: '', ui_short: 'expense,meter,unit,debts', mod_car: '0',
   debt_days: 30, el_fixed: 30.17, tariffs_user: '' };
 
@@ -437,12 +437,16 @@ function addMonths(mk, n) { const [y, m] = mk.split('-').map(Number); const d = 
 function daysInMonth(mk) { const [y, m] = mk.split('-').map(Number); return new Date(y, m, 0).getDate(); }
 const HEB_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 function monthLabel(mk, short) { const [y, m] = mk.split('-').map(Number); return short ? `${HEB_MONTHS[m - 1].slice(0, 3)}׳ ${String(y).slice(2)}` : `${HEB_MONTHS[m - 1]} ${y}`; }
-function fmtDate(iso) { if (!iso) return ''; const [y, m, d] = iso.split('-'); return `${Number(d)}.${Number(m)}.${y.slice(2)}`; }
+function fmtDate(iso) { const x = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(iso || '')); if (!x) return ''; return `${Number(x[3])}.${Number(x[2])}.${x[1].slice(2)}`; }
 
 const _nf0 = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 0 });
 const _nf2 = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 2 });
 function money(v, exact) { v = Number(v) || 0; const s = (exact && v % 1 ? _nf2 : _nf0).format(Math.abs(v)); return (v < 0 ? '-' : '') + '₪' + s; }
 const pct = (v, digits = 0) => (isFinite(v) ? (v * 100).toFixed(digits) : '0') + '%';
+/* קבצים מצורפים: רק תמונות רגילות ו-PDF, עד 25MB (SVG יכול להכיל קוד – לא מתקבל) */
+const FILE_OK = f => !!f && f.size > 0 && f.size <= 25 * 1048576 && (/^image\/(jpeg|png|webp|gif|heic|heif|bmp)$/i.test(f.type || '') || (f.type || '') === 'application/pdf');
+/* קישור בטוח להצגה: רק https (וקבצים מקומיים blob של האפליקציה עצמה). כל דבר אחר – כמו javascript: – נחסם */
+const safeUrl = u => { const s = String(u ?? '').trim(); if (/^https:\/\//i.test(s)) return s; if (/^blob:/i.test(s) && typeof location !== 'undefined' && s.startsWith('blob:' + location.origin)) return s; return ''; };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* זיהוי קטגוריה לפי תיאור – תחילת מילה, עם הסרת אותיות שימוש */
@@ -474,7 +478,7 @@ function normDate(v) {
   if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
   m = s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})$/);
   if (m) { let y = Number(m[3]); if (y < 100) y += 2000; return `${y}-${pad(m[2])}-${pad(m[1])}`; }
-  return s;
+  return ''; // לא תאריך – לא נשמר (גם מונע הזרקת טקסט דרך שדה תאריך)
 }
 function normNum(v) {
   if (v === null || v === undefined || v === '') return '';
@@ -487,7 +491,7 @@ function normTime(v) {
   if (v === null || v === undefined || v === '') return '';
   if (typeof v === 'number' && isFinite(v)) { const m = Math.round((v % 1) * 1440); return `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`; }
   const m = String(v).trim().match(/^(\d{1,2})[:.](\d{2})/);
-  return m ? `${pad(m[1])}:${m[2]}` : String(v).trim();
+  return m ? `${pad(m[1])}:${m[2]}` : ''; // לא שעה – לא נשמר
 }
 function normField(type, v) {
   switch (type) {

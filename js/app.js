@@ -230,6 +230,7 @@ function viewSyncSettings() {
       <button class="btn ghost sm" data-act="export">הורדת קובץ אקסל בלבד</button>
       <label class="btn ghost sm">ייבוא מקובץ אקסל<input type="file" id="importFile" accept=".xlsx,.xls" hidden></label></div>
       <button class="btn ghost sm" data-act="whatsNew">✨ מה חדש בגרסה 2.0</button>
+      <button class="btn ghost sm danger-t" data-act="wipeDevice">🧹 מחיקת הנתונים מהמכשיר הזה</button>
       <p class="mut small">גרסה ${APP.version}${ENV.label}</p></section>`;
 }
 

@@ -137,7 +137,7 @@ function attachWidget(box, { link, key, camera = true, label = 'קבלה', prese
       box.innerHTML = `${img || '<span class="rc-file">📄 קובץ</span>'}<div class="rc-side"><span class="mut small">${st.blob ? 'יישמר בדרייב בשמירה' : 'ממתין להעלאה לדרייב'}</span>
         <button type="button" class="btn ghost sm" data-rc="remove">הסרה</button></div>`;
     } else if (link && !st.remove) {
-      box.innerHTML = `<a class="btn ghost sm" href="${esc(link)}" target="_blank" rel="noopener">📎 פתיחת ה${label}</a>
+      box.innerHTML = `<a class="btn ghost sm" href="${esc(safeUrl(link))}" target="_blank" rel="noopener noreferrer">📎 פתיחת ה${label}</a>
         <label class="btn ghost sm">החלפה<input type="file" accept="image/*,application/pdf" data-rc="pick" hidden></label>
         <button type="button" class="btn ghost sm" data-rc="remove">הסרה</button>`;
     } else {
@@ -146,6 +146,7 @@ function attachWidget(box, { link, key, camera = true, label = 'קבלה', prese
     }
     $$('[data-rc="pick"]', box).forEach(inp => inp.addEventListener('change', async () => {
       const file = inp.files[0]; if (!file) return;
+      if (!FILE_OK(file)) { UI.toast('אפשר לצרף רק תמונה (JPG/PNG/HEIC) או PDF, עד 25MB'); inp.value = ''; return; }
       box.innerHTML = '<span class="mut small">מעבד...</span>';
       st.blob = await Receipts.compress(file); st.remove = false;
       if (st.url) URL.revokeObjectURL(st.url);

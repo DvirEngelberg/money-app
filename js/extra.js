@@ -201,8 +201,8 @@ function viewCoupons() {
       ${c.code ? `<div class="cp-code"><code dir="ltr">${esc(c.code)}</code></div>` : ''}
       <div class="row-btns">
         ${c.code ? `<button class="btn ghost sm" data-copy="${esc(c.code)}">📋 העתקת קוד</button>` : ''}
-        ${c.link ? `<a class="btn ghost sm" href="${esc(c.link)}" target="_blank" rel="noopener">🔗 למימוש</a>` : ''}
-        ${c.file ? `<a class="btn ghost sm" href="${esc(c.file)}" target="_blank" rel="noopener">🖼️ תמונה</a>` : ''}
+        ${safeUrl(c.link) ? `<a class="btn ghost sm" href="${esc(safeUrl(c.link))}" target="_blank" rel="noopener noreferrer">🔗 למימוש</a>` : ''}
+        ${safeUrl(c.file) ? `<a class="btn ghost sm" href="${esc(safeUrl(c.file))}" target="_blank" rel="noopener noreferrer">🖼️ תמונה</a>` : ''}
         ${!dead ? `<button class="btn ghost sm" data-use="${c.id}">ניצול</button>` : `<button class="btn ghost sm" data-unuse="${c.id}">החזרה לפעילים</button>`}
       </div></div>`;
   };
@@ -311,7 +311,7 @@ function viewSearch() {
     body = SEARCH_SPEC.map(([t, title, line, val, keys]) => {
       const hits = Store.all(t).filter(r => keys.some(k => String(r[k] ?? '').toLowerCase().includes(q))).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 30);
       total += hits.length;
-      return hits.length ? `<h3 class="res-h">${title} (${hits.length})</h3><ul class="plain clickable">${hits.map(r => `<li ${t === 'expenses' || t === 'income' ? `data-edit="${t}:${r.id}"` : `data-row="${t}:${r.id}"`}><span>${esc(line(r))}</span><b>${val(r)}</b></li>`).join('')}</ul>` : '';
+      return hits.length ? `<h3 class="res-h">${title} (${hits.length})</h3><ul class="plain clickable">${hits.map(r => `<li ${t === 'expenses' || t === 'income' ? `data-edit="${t}:${r.id}"` : `data-row="${t}:${r.id}"`}><span>${esc(line(r))}</span><b>${esc(val(r))}</b></li>`).join('')}</ul>` : '';
     }).join('') || '';
     if (!total) body = '<p class="empty">לא נמצאו תוצאות.</p>';
   }
@@ -440,8 +440,9 @@ function viewCalendar() {
   else if (!Cal.granted()) status = `<p class="small neg">צריך לאשר לאפליקציה גישה ליומנים שהיא יוצרת.</p><button class="btn primary" data-act="calGrant">אישור גישה ליומן</button>`;
   else status = `<p class="small">✓ מסונכרן. ${esc(Cal.msg || '')}${Cal.status === 'error' ? ' <span class="neg">שגיאה בסנכרון היומן</span>' : ''}</p>
       <div class="set-row"><span class="small">מה נכנס ליומן:</span></div>
-      <div class="chips">${[['docs', 'מסמכים'], ['coupons', 'קופונים'], ['payments', 'תשלומים קבועים'], ['goals', 'יעדים'], ['warranty', 'אחריות'], ['shifts', 'משמרות'], ['loans', 'השאלות ספרים'], ['classes', 'מערכת שעות'], ['subs', 'מנויים'], ['summary', 'סיכום חודשי'], ['car', 'רכב']]
+      <div class="chips">${[['docs', 'מסמכים'], ['coupons', 'קופונים'], ['payments', 'תשלומים קבועים'], ['goals', 'יעדים'], ['warranty', 'אחריות'], ['shifts', 'משמרות'], ['loans', 'השאלות ספרים'], ['classes', 'מערכת שעות'], ['subs', 'מנויים'], ['summary', 'סיכום חודשי'], ['car', 'רכב'], ['amounts', '₪ סכומים בתזכורות']]
         .map(([k, l]) => `<button class="chip${Settings.get('cal_' + k) !== '0' && Settings.get('cal_' + k) !== 0 ? ' on' : ''}" data-caltog="${k}">${l}</button>`).join('')}</div>
+      <p class="mut small">התזכורות מופיעות גם במסך הנעילה של הטלפון. כיבוי "סכומים בתזכורות" מסתיר מהן את הסכומים.</p>
       <div class="row-btns"><button class="btn ghost sm" data-act="sync">סנכרון עכשיו</button><a class="btn ghost sm" href="https://calendar.google.com/" target="_blank" rel="noopener">פתיחת היומן</a><button class="btn ghost sm" data-act="calOff">כיבוי</button></div>`;
   const cf = conflicts(60);
   const cfHtml = Store.all('classes').length ? `<section class="card"><h3>התנגשויות ב-60 הימים הקרובים</h3>${cf.length

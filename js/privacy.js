@@ -39,6 +39,8 @@ const Privacy = {
     const head = $('.top-actions');
     if (head && !$('#blurBtn')) { head.insertAdjacentHTML('afterbegin', '<button id="blurBtn" class="icon-btn" type="button" aria-label="מצב הצגה – טשטוש סכומים">👁️</button>'); $('#blurBtn').addEventListener('click', () => this.set(!this.on())); }
     this.apply();
+    // כשהאפליקציה עוברת לרקע – מטשטשים, כדי שתמונת המסך ב"אפליקציות אחרונות" לא תציג סכומים
+    document.addEventListener('visibilitychange', () => { if (document.hidden) document.documentElement.classList.add('blur'); else this.apply(); });
     let pending = false;
     const scan = () => { pending = false; ['#view', '#sheetBody', '#toast', '#tip', '.tabs'].forEach(s => this.wrap($(s))); };
     new MutationObserver(() => { if (!pending) { pending = true; requestAnimationFrame(scan); } }).observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -46,3 +48,26 @@ const Privacy = {
   },
 };
 document.addEventListener('DOMContentLoaded', () => Privacy.init());
+
+/* יומן: אם כובו "סכומים בתזכורות" – מסירים סכומים מהכותרות ומהתיאורים של האירועים */
+const _desiredPrivacy = Cal.desired.bind(Cal);
+Cal.desired = function () {
+  const ev = _desiredPrivacy();
+  if (String(Settings.get('cal_amounts')) !== '0') return ev;
+  const strip = s => String(s || '').replace(/\s*[–-]?\s*[-~]?₪\s?\d[\d.,]*/g, '').replace(/\(\s*\)/g, '').trim();
+  for (const e of Object.values(ev)) { e.body.summary = strip(e.body.summary); if (e.body.description) e.body.description = strip(e.body.description); }
+  return ev;
+};
+
+/* מחיקת כל הנתונים מהמכשיר הזה (למשל לפני מסירת טלפון). הדרייב לא נפגע */
+actions.wipeDevice = async () => {
+  const dirty = Store.dirtyCount();
+  if (dirty && !UI.confirm(`יש ${dirty} שינויים שעוד לא עלו לדרייב ויאבדו. להמשיך בכל זאת?`)) return;
+  if (!UI.confirm('למחוק מהמכשיר הזה את כל הנתונים, הקבלות שממתינות וההתחברות לגוגל? הקובץ והתיקייה בדרייב לא נמחקים, ואפשר להתחבר שוב ולקבל הכל בחזרה.')) return;
+  try { Drive.disconnect(); } catch (e) { }
+  Object.keys(localStorage).filter(k => k.startsWith(ENV.ns)).forEach(k => localStorage.removeItem(k));
+  try { indexedDB.deleteDatabase(ENV.beta ? 'money-beta-receipts' : 'money-receipts'); } catch (e) { }
+  try { for (const k of await caches.keys()) if (/share/.test(k)) await caches.delete(k); } catch (e) { }
+  sessionStorage.clear();
+  location.replace(location.pathname);
+};
