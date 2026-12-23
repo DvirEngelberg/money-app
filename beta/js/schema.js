@@ -9,7 +9,7 @@ const ENV = (() => {
 const K = k => ENV.ns + k; // מפתח אחסון מקומי לפי סביבה
 
 const APP = {
-  version: '2.1.0',
+  version: '2.1.1',
   schema: 3, // גרסת מבנה הקובץ. גרסה ישנה לא תעלה קובץ שנכתב במבנה חדש יותר
   folderName: 'הכסף שלי' + (ENV.beta ? ' – בדיקות' : ''),
   fileName: 'הכסף שלי.xlsx',

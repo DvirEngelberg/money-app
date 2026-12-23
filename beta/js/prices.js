@@ -247,8 +247,15 @@ if (typeof module !== 'undefined') module.exports = PriceEngine;
 /* ================= גישה לדרייב (זיכרון בלבד) ================= */
 const Prices = (typeof window === 'undefined') ? null : {
   index: null, _files: new Map(), _loading: null, err: null,
+  /* בקשה לדרייב עם הגבלת זמן, כדי שהמסך לא ייתקע על "טוען" ברשת איטית */
+  async _api(path, ms = 25000) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+    try { return await Drive.api(path, { cache: 'no-store', signal: ctl.signal }); }
+    catch (e) { if (e.name === 'AbortError') throw Object.assign(new Error('timeout'), { code: 'timeout' }); throw e; }
+    finally { clearTimeout(t); }
+  },
   async _get(fileId) {
-    const res = await Drive.api(`/files/${encodeURIComponent(fileId)}?alt=media`, { cache: 'no-store' });
+    const res = await this._api(`/files/${encodeURIComponent(fileId)}?alt=media`, 60000);
     const buf = new Uint8Array(await res.arrayBuffer());
     if (buf[0] === 0x1f && buf[1] === 0x8b) {
       const ds = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -261,11 +268,12 @@ const Prices = (typeof window === 'undefined') ? null : {
     if (this.index && !force && Date.now() - this._at < 600e3) return this.index;
     if (this._loading) return this._loading;
     this._loading = (async () => {
+      await null;
       try {
         if (!Drive.connected()) throw Object.assign(new Error('notConnected'), { code: 'notConnected' });
         if (!Drive.token()) throw Object.assign(new Error('auth'), { auth: true });
         const q = encodeURIComponent("appProperties has { key='moneyPrices' and value='index' } and trashed=false");
-        const list = await (await Drive.api(`/files?q=${q}&fields=files(id,modifiedTime)&orderBy=modifiedTime desc`, { cache: 'no-store' })).json();
+        const list = await (await this._api(`/files?q=${q}&fields=files(id,modifiedTime)&orderBy=modifiedTime desc`)).json();
         if (!list.files || !list.files.length) throw Object.assign(new Error('noData'), { code: 'noData' });
         const idx = await this._get(list.files[0].id);
         if (!idx || idx.format !== 1 || !idx.files) throw Object.assign(new Error('format'), { code: 'format' });
@@ -340,6 +348,7 @@ function viewPriceCompare() {
     if (!P._loading && !P.err) P.load().then(render, render);
     if (P.err) {
       const msg = P.err.code === 'noData' ? 'עוד אין נתוני מחירים בדרייב. במחשב: לחיצה על "עדכון מחירים".'
+        : P.err.code === 'timeout' ? 'הדרייב לא ענה בזמן (חיבור איטי?). נסו שוב.'
         : P.err.auth ? 'החיבור לגוגל פג. לחצו כדי להתחבר שוב.' : P.err.code === 'format' ? 'נתוני המחירים בדרייב בפורמט חדש יותר. צריך לעדכן את האפליקציה.' : 'לא הצלחתי לקרוא את המחירים מהדרייב. בדקו את החיבור לאינטרנט.';
       return `<section class="card"><h3>💰 השוואת מחירים</h3><p class="mut">${msg}</p><button class="btn ${P.err.auth ? 'primary' : 'ghost'} sm" data-act="${P.err.auth ? 'pcAuth' : 'pcReload'}">${P.err.auth ? 'התחברות' : 'נסו שוב'}</button></section>`;
     }
