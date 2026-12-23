@@ -1,7 +1,7 @@
 /* Service worker – עבודה גם בלי אינטרנט + קבלת קבצים משיתוף ("שתף" ← הכסף שלי) */
 const BETA = /\/beta\//.test(self.location.pathname);
 const PREFIX = BETA ? 'money-beta-' : 'money-v';
-const CACHE = PREFIX + '2.0.1';
+const CACHE = PREFIX + '2.0.2';
 const SHARE_CACHE = (BETA ? 'money-beta' : 'money') + '-share';
 const SHELL = ['./', 'index.html', 'js/boot.js', 'style.css', 'config.js', 'manifest.json', 'privacy.html', 'vendor/xlsx.full.min.js', 'vendor/jszip.min.js',
   'js/schema.js', 'js/store.js', 'js/drive.js', 'js/receipts.js', 'js/calendar.js', 'js/calc.js', 'js/ui.js', 'js/app.js', 'js/extra.js', 'js/books.js',

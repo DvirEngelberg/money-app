@@ -228,6 +228,7 @@ function viewSyncSettings() {
       <div class="row-btns"><button class="btn ghost sm" data-act="budget">תקציב ${monthLabel(State.month)}</button>
       <button class="btn primary sm" data-act="exportAll">📦 ייצוא מלא (ZIP)</button>
       <button class="btn ghost sm" data-act="export">הורדת קובץ אקסל בלבד</button>
+      ${ENV.beta ? '<a class="btn ghost sm" href="../">↩️ חזרה לגרסה הרגילה</a>' : '<a class="btn ghost sm" href="beta/">🧪 גרסת הבדיקה</a>'}
       <label class="btn ghost sm">ייבוא מקובץ אקסל<input type="file" id="importFile" accept=".xlsx,.xls" hidden></label></div>
       <button class="btn ghost sm" data-act="whatsNew">✨ מה חדש בגרסה 2.0</button>
       <button class="btn ghost sm danger-t" data-act="wipeDevice">🧹 מחיקת הנתונים מהמכשיר הזה</button>
