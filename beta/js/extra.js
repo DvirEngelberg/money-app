@@ -300,7 +300,7 @@ const SEARCH_SPEC = [
   ['coupons', '🎟️ קופונים', r => `${r.name} · ${r.type || ''}`, r => money(r.balance, true), ['name', 'type', 'note', 'code']],
   ['goals', '🎯 יעדים', r => r.name, r => money(r.target), ['name', 'kind', 'note']],
   ['docs', '🧾 אחריות', r => `${r.name}${r.store ? ' · ' + r.store : ''}`, r => r.amount ? money(r.amount) : '', ['name', 'store', 'category', 'note']],
-  ['shopping', '🛒 קניות', r => r.name, r => r.bought ? 'נקנה' : '', ['name']],
+  ['shopping', '🛒 קניות', r => r.name, r => r.trip ? 'בארכיון' : r.bought ? 'נקנה' : '', ['name']],
   ['investments', '📈 השקעות', r => r.name, r => money(r.value), ['name', 'symbol', 'account']],
 ];
 function viewSearch() {

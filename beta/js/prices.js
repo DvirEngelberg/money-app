@@ -50,8 +50,9 @@ const PriceEngine = (() => {
     return ts.every(([s, pre]) => words.some(w => pre ? w.startsWith(s) : w === s));
   }
   /* rec: [code, name, maker, pack, weighed, search, chains, cityMin[], ownChain] */
-  function search(recs, q, city, limit = 40) {
+  function search(recs, q, city, limit = 40, prefixLast = false) {
     const ts = terms(q); if (!ts.length) return [];
+    if (prefixLast) ts[ts.length - 1] = [ts[ts.length - 1][0], true];   // השלמה: המילה האחרונה עוד לא הסתיימה
     const out = [], seen = new Set();
     for (const r of recs) {
       if (seen.has(r[0])) continue;
@@ -269,6 +270,8 @@ const Prices = (typeof window === 'undefined') ? null : {
   async load(force) {
     if (this.index && !force && Date.now() - this._at < 600e3) return this.index;
     if (this._loading) return this._loading;
+    /* כישלון טרי (אין נתונים / אין רשת): לא לפנות לדרייב שוב בכל הקשה בהשלמה האוטומטית */
+    if (!force && this.err && Date.now() - (this._errAt || 0) < 60e3) throw this.err;
     this._loading = (async () => {
       await null;
       try {
@@ -282,7 +285,7 @@ const Prices = (typeof window === 'undefined') ? null : {
         if (!this.index || this.index.built !== idx.built) this._files.clear();
         this.index = idx; this._at = Date.now(); this.err = null;
         return idx;
-      } catch (e) { this.err = e; throw e; } finally { this._loading = null; }
+      } catch (e) { this.err = e; this._errAt = Date.now(); throw e; } finally { this._loading = null; }
     })();
     return this._loading;
   },
@@ -292,13 +295,13 @@ const Prices = (typeof window === 'undefined') ? null : {
     const p = this._get(id); this._files.set(name, p);
     try { return await p; } catch (e) { this._files.delete(name); throw e; }
   },
-  async search(q) {
+  async search(q, prefixLast = false) {
     await this.load();
     const t = PriceEngine.pickTerm(PriceEngine.terms(q)); if (!t) return [];
     const fname = this.index.name_shards[PriceEngine.nameKey(t[0])];
     if (!fname) return [];
     const recs = await this.file(fname) || [];
-    return PriceEngine.search(recs, q, this.city());
+    return PriceEngine.search(recs, q, this.city(), 40, prefixLast);
   },
   async shardsFor(codes) {
     await this.load();
@@ -354,7 +357,68 @@ function _packUnit(pack) {
   const u = map[m[2].trim().replace(/\.$/, '')]; return u ? { qty: m[1], unit: u } : null;
 }
 const openShop = () => Store.all('shopping').filter(r => !r.bought && !r.trip);
-const _hitRec = code => (State.pcHits && State.pcHits.list || []).find(r => r[0] === code);
+const _hitRec = code => [...(State.pcHits && State.pcHits.list || []), ...(State.pcSugg || [])].find(r => r[0] === code);
+
+/* ===== השלמה אוטומטית בזמן ההקלדה: פריטים שכבר היו ברשימה + מוצרים מנתוני המחירים ===== */
+function attachSuggest(input, onPick) {
+  if (!input || input.dataset.sugg) return;
+  input.dataset.sugg = '1';
+  input.removeAttribute('list');                       // במקום ה-datalist הפשוט
+  input.setAttribute('autocomplete', 'off');
+  const host = input.closest('form') || input.parentNode;
+  host.classList.add('sugg-host');
+  const box = document.createElement('div');
+  box.className = 'sugg'; box.hidden = true; box.setAttribute('role', 'listbox');
+  host.appendChild(box);
+  let timer = null, seq = 0, items = [];
+  const hide = () => { box.hidden = true; box.innerHTML = ''; items = []; };
+  const show = () => {
+    if (!items.length) return hide();
+    const city = Prices.index ? Prices.city() : 0;
+    box.innerHTML = items.map((it, i) => it.hist
+      ? `<button type="button" class="sugg-i" data-i="${i}" role="option"><span>🕘 ${esc(it.name)}</span>${it.price ? `<small class="mut">${money(Number(it.price), true)}</small>` : ''}</button>`
+      : `<button type="button" class="sugg-i" data-i="${i}" role="option"><span>${esc(it.rec[1])}<br><small class="mut">${[it.rec[2], it.rec[3]].filter(Boolean).map(esc).join(' · ')}</small></span>${Prices.minAt(it.rec, city) ? `<small class="mut">מ-${agor(Prices.minAt(it.rec, city))}</small>` : ''}</button>`).join('');
+    box.hidden = false;
+  };
+  const run = async () => {
+    const q = input.value.trim(), my = ++seq;
+    if (q.length < 2) return hide();
+    const nq = PriceEngine.normalize(q);
+    const seen = new Set(), hist = [];
+    for (const r of Store.all('shopping').sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))) {
+      if (seen.has(r.name) || !PriceEngine.normalize(r.name).includes(nq)) continue;
+      seen.add(r.name); hist.push({ hist: true, name: r.name, price: r.refprice || r.price, row: r });
+      if (hist.length >= 3) break;
+    }
+    items = hist; show();
+    if (!Drive.connected()) return;
+    try {
+      const recs = await Prices.search(q, true);
+      if (my !== seq) return;                             // הגיעה כבר הקלדה חדשה
+      State.pcSugg = recs.slice(0, 8);
+      items = [...hist, ...State.pcSugg.filter(r => !seen.has(r[1])).slice(0, 8 - hist.length).map(rec => ({ rec }))];
+      show();
+    } catch (e) { /* אין נתונים / אין חיבור – רק ההיסטוריה */ }
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+  input.addEventListener('blur', () => setTimeout(hide, 200));
+  input.addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'Enter') { hide(); seq++; } });
+  host.addEventListener('submit', () => { hide(); seq++; clearTimeout(timer); });
+  box.addEventListener('pointerdown', e => e.preventDefault());   // לא לאבד פוקוס לפני הבחירה
+  box.addEventListener('click', e => {
+    const b = e.target.closest('.sugg-i'); if (!b) return;
+    const it = items[Number(b.dataset.i)]; hide(); seq++;
+    if (it) onPick(it);
+  });
+}
+
+/* הוספת מוצר מהנתונים לרשימה (מקושר, עם מחיר ברירת מחדל) */
+function addRecToList(rec, qty) {
+  const q = Number(normNum(qty)) || 1;
+  const ex = openShop().find(r => Prices.codesOf(r).includes(rec[0]));
+  if (ex) { Store.put('shopping', { ...ex, qty: (Number(normNum(ex.qty)) || 1) + q }); UI.toast('הכמות עודכנה ברשימה'); return; }
+  Store.put('shopping', { name: rec[1], qty: q, price: _defaultPrice(rec), bought: false, codes: rec[0] });
+}
 
 function viewPriceCompare() {
   const P = Prices;
@@ -517,9 +581,8 @@ const _defaultPrice = rec => { const v = Prices.refOf(rec) || Prices.minAt(rec, 
 
 function pcAddToList(code) {
   const rec = _hitRec(code); if (!rec) return;
-  const ex = openShop().find(r => Prices.codesOf(r).includes(code));
-  if (ex) { Store.put('shopping', { ...ex, qty: (Number(normNum(ex.qty)) || 1) + 1 }); UI.toast('הכמות עודכנה ברשימה'); }
-  else { Store.put('shopping', { name: rec[1], qty: 1, price: _defaultPrice(rec), bought: false, codes: code }); UI.toast('נוסף לרשימת הקניות'); }
+  const had = openShop().some(r => Prices.codesOf(r).includes(code));
+  addRecToList(rec, 1); if (!had) UI.toast('נוסף לרשימת הקניות');
   State.pcRes = null; render();
 }
 
@@ -550,7 +613,7 @@ function bindPC(v) {
 }
 
 Object.assign(actions, {
-  pcReload() { Prices.err = null; Prices.index = null; Prices._files.clear(); State.pcHits = null; State.pcRes = null; render(); },
+  pcReload() { Prices.err = null; Prices._errAt = 0; Prices.index = null; Prices._files.clear(); State.pcHits = null; State.pcRes = null; render(); },
   pcCompare() { pcCompare(); },
   async pcAuth() { try { await Drive.requestToken(true); } catch (e) { UI.toast('ההתחברות בוטלה'); } actions.pcReload(); },
   pcMore() { State.pcMore = true; render(); },
@@ -578,6 +641,19 @@ bindExtra = function (v) {
   }
   _bindExtraPC(v);
   if (State.tab !== 'shopping') return;
+  const sa = $('#shopAdd', v);
+  if (sa) attachSuggest(sa.name, it => {
+    if (it.hist) { sa.name.value = it.name; sa.requestSubmit ? sa.requestSubmit() : sa.dispatchEvent(new Event('submit', { cancelable: true })); return; }
+    addRecToList(it.rec, sa.qty.value); State.pcRes = null; render();
+    const inp = $('#shopAdd input'); if (inp) inp.focus();
+  });
+  const ps = $('#pcSearch', v);
+  if (ps) attachSuggest(ps.q, it => {
+    if (it.hist) { ps.q.value = it.name; pcRunSearch(it.name); return; }
+    ps.q.value = it.rec[1];
+    if (State.pcLinkFor) { State.pcHits = { list: [it.rec] }; pcLinkPick(it.rec[0]); return; }
+    openProduct(it.rec[0]);
+  });
   if (State.shopMode !== 'pc') {
     v.querySelectorAll('ul.shop [data-row^="shopping:"]').forEach(b => {
       const r = Store.get('shopping', b.dataset.row.split(':')[1]);
