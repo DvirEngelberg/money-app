@@ -82,7 +82,7 @@ const UI = {
   OPTIONS: { 'savings.type': SAVINGS_TYPES, 'insurance.type': INSURANCE_TYPES, 'docs.category': DOC_CATEGORIES,
     'documents.category': DOCUMENT_CATEGORIES, 'coupons.type': COUPON_TYPES, 'goals.kind': GOAL_KINDS, 'shifts.type': SHIFT_TYPES,
     'classes.kind': CLASS_KINDS, 'classes.semester': SEMESTERS, 'classes.day': WEEKDAYS },
-  HIDE: { shopping: ['bought', 'codes'], coupons: ['used'], goals: ['done'] },
+  HIDE: { shopping: ['bought', 'codes', 'trip', 'refprice'], coupons: ['used'], goals: ['done'] },
   editRow(table, row, title, after, opts = {}) {
     row = row || {};
     const hide = this.HIDE[table] || [];

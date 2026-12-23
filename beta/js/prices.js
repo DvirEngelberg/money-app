@@ -6,7 +6,7 @@
 
 /* ================= מנוע (ללא ממשק; נבדק גם ב-Node) ================= */
 const PriceEngine = (() => {
-  const PRICE_SHARDS = 64, STALE_HOURS = 30;
+  const PRICE_SHARDS = 64, STALE_HOURS = 30, ONLINE = 'אונליין';
   const SUSPECT_BELOW = 0.4, SUSPECT_ABOVE = 3.0, SUSPECT_MIN_STORES = 4, DEAL_MIN_RATIO = 0.2;
 
   function fnv1a(s) {
@@ -57,7 +57,8 @@ const PriceEngine = (() => {
       if (seen.has(r[0])) continue;
       const words = r[5].split(' ');
       if (!matches(words, ts)) continue;
-      if (city != null && !r[7][city]) continue;
+      if (city != null && city >= 0 && !r[7][city]) continue;
+      if (city != null && city < 0 && !r[7].some(Boolean)) continue;
       seen.add(r[0]);
       const nameWords = normalize(r[1]).split(' ');
       const inName = ts.filter(([s, pre]) => nameWords.some(w => pre ? w.startsWith(s) : w === s)).length;
@@ -169,8 +170,9 @@ const PriceEngine = (() => {
 
   /* מחשבון הסל. index: קובץ האינדקס; shards: {code: {rows, deals:[ref], D:{ref:def}}}; lines: [{label, codes[], qty}] */
   function compare(index, shards, lines, city, now) {
-    const stores = index.stores.map((s, i) => ({ i, chain: s[0], id: s[1], name: s[2], address: s[3], city: s[4], pricesAt: s[5], dealsOk: !!s[6], wholesale: !!s[7], online: !!s[8] }))
-      .filter(s => s.city === city);
+    const onlineCity = index.cities.indexOf(ONLINE);
+    const stores = index.stores.map((s, i) => ({ i, chain: s[0], id: s[1], name: s[2], address: s[3], city: s[4], pricesAt: s[5], dealsOk: !!s[6], wholesale: !!s[7], online: !!s[8], excluded: s[4] === onlineCity }))
+      .filter(s => city < 0 ? !s.excluded : s.city === city);
     const at = new Set(stores.map(s => s.i));
     const price = {}, weighed = new Set(), priced = new Set(), rows = [];
     for (const code of new Set(lines.flatMap(l => l.codes))) {
@@ -240,7 +242,7 @@ const PriceEngine = (() => {
     ranked.sort((a, b) => a.missing.length - b.missing.length || a.total - b.total || (a.store.chain < b.store.chain ? -1 : 1));
     return ranked;
   }
-  return { fnv1a, shardOf, shardName, normalize, stem, terms, nameKey, pickTerm, search, compare, evalDeal, applyDeals, typicalByCode, isSuspect };
+  return { ONLINE, fnv1a, shardOf, shardName, normalize, stem, terms, nameKey, pickTerm, search, compare, evalDeal, applyDeals, typicalByCode, isSuspect };
 })();
 if (typeof module !== 'undefined') module.exports = PriceEngine;
 
@@ -313,9 +315,20 @@ const Prices = (typeof window === 'undefined') ? null : {
   city() {
     const cities = this.index ? this.index.cities : [];
     const saved = localStorage.getItem(K('priceCity'));            // רק בחירת העיר נשמרת, לא מחירים
-    const i = cities.indexOf(saved); return i >= 0 ? i : 0;
+    if (saved === '*') return -1;
+    const i = cities.indexOf(saved); return i >= 0 && i !== this.onlineCity() ? i : 0;
   },
-  setCity(name) { localStorage.setItem(K('priceCity'), name); },
+  setCity(i) { localStorage.setItem(K('priceCity'), i < 0 ? '*' : this.index.cities[i]); },
+  /* "אונליין" היא עיר מדומה במחשב: כרגע רק רמי לוי אונליין, "קו האפס" של הסל */
+  onlineCity() { return this.index ? this.index.cities.indexOf(PriceEngine.ONLINE) : -1; },
+  cityChoices() { const oc = this.onlineCity(); return [...this.index.cities.map((c, i) => [String(i), c]).filter(([i]) => Number(i) !== oc), ['-1', 'כל הערים']]; },
+  cityLabel(i) { return i < 0 ? 'כל הערים' : this.index.cities[i]; },
+  inScope(si, city) { const c = this.index.stores[si][4]; return city < 0 ? c !== this.onlineCity() : c === city; },
+  refStores() { const oc = this.onlineCity(); return oc < 0 ? [] : this.index.stores.map((s, i) => [s, i]).filter(([s]) => s[4] === oc && s[0] === 'rami-levy').map(([, i]) => i); },
+  /* מחיר רמי לוי אונליין של מוצר (באגורות), מתוך נתוני המחירים שלו */
+  refPrice(sh) { if (!sh) return null; const ref = new Set(this.refStores()); const v = sh.rows.filter(([si]) => ref.has(si)).map(r => r[1]); return v.length ? Math.min(...v) : null; },
+  minAt(rec, city) { if (city >= 0) return rec[7][city] || 0; const oc = this.onlineCity(); const v = rec[7].filter((x, i) => x && i !== oc); return v.length ? Math.min(...v) : 0; },
+  refOf(rec) { const oc = this.onlineCity(); return oc >= 0 ? rec[7][oc] || 0 : 0; },
   nowIL() {
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
       .formatToParts(new Date()).map(x => [x.type, x.value]));
@@ -340,6 +353,8 @@ function _packUnit(pack) {
   const map = { 'גרם': 'גרם', 'גר': 'גרם', 'ג': 'גרם', 'קג': 'ק"ג', 'ק"ג': 'ק"ג', 'קילו': 'ק"ג', 'מל': 'מ"ל', 'מ"ל': 'מ"ל', 'ליטר': 'ליטר', 'ל': 'ליטר', 'יחידות': "יח'", 'יחידה': "יח'", "יח'": "יח'", 'יח': "יח'" };
   const u = map[m[2].trim().replace(/\.$/, '')]; return u ? { qty: m[1], unit: u } : null;
 }
+const openShop = () => Store.all('shopping').filter(r => !r.bought && !r.trip);
+const _hitRec = code => (State.pcHits && State.pcHits.list || []).find(r => r[0] === code);
 
 function viewPriceCompare() {
   const P = Prices;
@@ -355,22 +370,22 @@ function viewPriceCompare() {
     return `<section class="card"><h3>💰 השוואת מחירים</h3><p class="mut">טוען מהדרייב…</p></section>`;
   }
   const idx = P.index, city = P.city();
-  const inCity = idx.stores.filter(s => s[4] === city);
+  const inCity = idx.stores.filter((s, i) => P.inScope(i, city));
   const chains = [...new Set(inCity.map(s => s[0]))];
-  const open = Store.all('shopping').filter(r => !r.bought);
+  const open = openShop();
   const linked = open.filter(r => P.codesOf(r).length), unlinked = open.filter(r => !P.codesOf(r).length);
   const res = State.pcRes;
   return `<section class="card">
       <div class="tx-head"><h3>💰 השוואת מחירים</h3><button class="icon-btn" data-act="pcReload" aria-label="רענון">↻</button></div>
-      ${UI.chips('pcCity', idx.cities.map((c, i) => [String(i), c]), String(city))}
-      <p class="mut small">עודכן ${_ago(idx.built)} · ${inCity.length} סניפים של ${chains.length} רשתות${Date.parse(P.nowIL()) - Date.parse(idx.built) > 30 * 3600e3 ? ' · <b class="warn-t">כדאי לעדכן במחשב</b>' : ''}</p>
+      ${UI.chips('pcCity', P.cityChoices(), String(city))}
+      <p class="mut small">עודכן ${_ago(idx.built)} · ${inCity.length} סניפים של ${chains.length} רשתות${P.refStores().length ? ' · קו אפס: רמי לוי אונליין' : ''}${Date.parse(P.nowIL()) - Date.parse(idx.built) > 30 * 3600e3 ? ' · <b class="warn-t">כדאי לעדכן במחשב</b>' : ''}</p>
       <form id="pcSearch" class="add-line" role="search"><input name="q" type="search" placeholder="🔍 חיפוש מוצר: חלב 3%, קוטג', במבה…" value="${esc(State.pcQ || '')}" autocomplete="off"><button class="btn primary" type="submit">חפש</button></form>
       <div id="pcResults">${State.pcHits ? _pcHits(State.pcHits, city) : ''}</div>
     </section>
     <section class="card"><div class="tx-head"><h3>🧺 איפה הכי זול לקנות את הרשימה?</h3></div>
       ${open.length ? `<p class="small mut">${linked.length} מתוך ${open.length} פריטים ברשימה מקושרים למוצר.${unlinked.length ? ' לחצו על פריט כדי לקשר:' : ''}</p>
         ${unlinked.length ? `<div class="pc-unl">${unlinked.map(r => `<button class="chip" data-pclink="${r.id}">🔗 ${esc(r.name)}</button>`).join('')}</div>` : ''}
-        <div class="row-btns"><button class="btn primary sm" data-act="pcCompare" ${linked.length ? '' : 'disabled'}>השוואת סל ב${esc(idx.cities[city])}</button></div>
+        <div class="row-btns"><button class="btn primary sm" data-act="pcCompare" ${linked.length ? '' : 'disabled'}>השוואת סל ב${esc(P.cityLabel(city))}</button></div>
         <div id="pcBasket">${res && res.city === city ? _pcBasket(res) : ''}</div>`
       : '<p class="empty small">רשימת הקניות ריקה. מוסיפים פריטים ברשימה או מתוצאות החיפוש.</p>'}
     </section>`;
@@ -382,31 +397,40 @@ function _pcHits(hits, city) {
   if (!hits.list.length) return '<p class="empty small">לא נמצאו מוצרים. נסו מילה אחרת או קצרה יותר.</p>';
   const linking = State.pcLinkFor ? Store.get('shopping', State.pcLinkFor) : null;
   return `${linking ? `<p class="small pc-linking">בוחרים מוצר עבור "<b>${esc(linking.name)}</b>". אפשר לבחור כמה (למשל מותגים שונים). <button class="link" data-act="pcLinkCancel">ביטול</button></p>` : ''}
-    <ul class="plain pc-hits">${hits.list.map(r => `<li><button class="pc-hit" data-pcprod="${esc(r[0])}">
+    <ul class="plain pc-hits">${hits.list.map(r => {
+      const min = Prices.minAt(r, city), ref = Prices.refOf(r);
+      return `<li><button class="pc-hit" data-pcprod="${esc(r[0])}">
       <span><b>${esc(r[1])}</b><br><small class="mut">${[r[2], r[3], r[8] ? Prices.chainName(r[8]) + ' בלבד' : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
-      <span class="r"><b>${r[7][city] ? 'מ-' + agor(r[7][city]) : ''}</b><br><small class="mut">${r[4] ? 'לק"ג' : ''}</small></span></button>
-      ${linking ? `<button class="btn ghost sm" data-pclinkpick="${esc(r[0])}">בחר</button>` : `<button class="icon-btn sm" data-pcadd="${esc(r[0])}" aria-label="הוספה לרשימה">＋</button>`}</li>`).join('')}</ul>`;
+      <span class="r"><b>${min ? 'מ-' + agor(min) : ''}</b><br><small class="mut">${ref ? '🌐 ' + agor(ref) : ''}${r[4] ? ' לק"ג' : ''}</small></span></button>
+      ${linking ? `<button class="btn ghost sm" data-pclinkpick="${esc(r[0])}">בחר</button>` : `<button class="icon-btn sm" data-pcadd="${esc(r[0])}" aria-label="הוספה לרשימה">＋</button>`}</li>`;
+    }).join('')}</ul>`;
 }
 
 function _pcBasket(res) {
   if (res.loading) return '<p class="mut small">מחשב…</p>';
   if (res.error) return `<p class="mut small">${esc(res.error)}</p>`;
-  if (!res.ranked.length) return '<p class="empty small">אף סניף בעיר לא מוכר את הפריטים המקושרים.</p>';
+  if (!res.ranked.length) return '<p class="empty small">אף סניף לא מוכר את הפריטים המקושרים.</p>';
   const top = res.ranked.slice(0, State.pcMore ? 25 : 6);
   const full = res.ranked.filter(r => !r.missing.length);
+  const base = res.baseline;
+  const vsBase = r => {
+    if (!base || base.missing.length || r.missing.length) return '';
+    const d = r.total - base.total;
+    return ` · <span class="${d > 0 ? 'neg' : 'pos'}">${d > 0 ? '+' : '−'}${agor(Math.abs(d))} מאונליין</span>`;
+  };
   const row = (r, i) => {
     const s = r.store, save = r.shelfTotal - r.total;
-    const diff = i && !r.missing.length && full.length && full[0] !== r ? ` <small class="mut">(+${agor(r.total - full[0].total)})</small>` : '';
     return `<li class="pc-store${i === 0 ? ' best' : ''}"><details${i === 0 ? ' open' : ''}><summary>
-      <span><b>${i === 0 ? '🏆 ' : ''}${esc(Prices.chainName(s.chain))}${s.wholesale ? ' (סיטונאי)' : ''}</b><br><small class="mut">${esc(s.name)}${s.address ? ' · ' + esc(s.address) : ''}</small></span>
-      <span class="r"><b>${agor(r.total)}</b>${diff}<br><small class="mut">${r.missing.length ? `חסרים ${r.missing.length}` : 'הכל במלאי'}${save > 0 ? ` · חיסכון במבצעים ${agor(save)}` : ''}</small></span></summary>
+      <span><b>${i === 0 ? '🏆 ' : ''}${esc(Prices.chainName(s.chain))}${s.wholesale ? ' (סיטונאי)' : ''}</b><br><small class="mut">${esc(s.name)}${res.city < 0 ? ' · ' + esc(Prices.index.cities[s.city]) : ''}${s.address ? ' · ' + esc(s.address) : ''}</small></span>
+      <span class="r"><b>${agor(r.total)}</b><br><small class="mut">${r.missing.length ? `חסרים ${r.missing.length}` : 'הכל במלאי'}${save > 0 ? ` · מבצעים −${agor(save)}` : ''}${vsBase(r)}</small></span></summary>
       <ul class="plain pc-items">${r.items.map((it, k) => it ? `<li><span>${esc(it.label)}${it.qty !== 1 ? ` <small>×${it.qty}${it.perKilo ? ' ק"ג' : ''}</small>` : ''}${it.deal ? `<br><small class="ok-t">🏷️ ${esc(it.deal)}</small>` : ''}${it.hint ? `<br><small class="mut">💡 ${it.hint.needs} ב-${agor(it.hint.price)}: ${esc(it.hint.desc)}</small>` : ''}</span>
           <span class="r">${it.total !== it.shelfTotal ? `<s class="mut">${agor(it.shelfTotal)}</s> ` : ''}<b>${agor(it.total)}</b></span></li>`
         : `<li class="miss"><span>${esc(res.labels[k])}</span><span class="r mut">אין במלאי / לא נמצא</span></li>`).join('')}</ul>
       ${r.stale ? '<p class="small warn-t">⚠️ המחירים בסניף הזה ישנים מיום וחצי</p>' : ''}${r.noDeals ? '<p class="small mut">לא נטענו מבצעים לסניף הזה</p>' : ''}
       </details></li>`;
   };
-  return `<p class="small">${full.length ? `הסל המלא הכי זול: <b>${esc(Prices.chainName(full[0].store.chain))}</b> – ${agor(full[0].total)}${full.length > 1 ? `, היקר ביותר ${agor(full[full.length - 1].total)}` : ''}` : 'אין סניף שיש בו את כל הפריטים; מוצגים לפי מספר הפריטים שיש.'}</p>
+  return `${base ? `<p class="small pc-base">🌐 <b>קו אפס – רמי לוי אונליין:</b> ${agor(base.total)}${base.missing.length ? ` <small class="mut">(חסרים שם ${base.missing.length} פריטים)</small>` : ''}</p>` : ''}
+    <p class="small">${full.length ? `הסל המלא הכי זול: <b>${esc(Prices.chainName(full[0].store.chain))}</b> – ${agor(full[0].total)}${full.length > 1 ? `, היקר ביותר ${agor(full[full.length - 1].total)}` : ''}` : 'אין סניף שיש בו את כל הפריטים; מוצגים לפי מספר הפריטים שיש.'}</p>
     <ul class="plain pc-stores">${top.map(row).join('')}</ul>
     ${res.ranked.length > top.length ? `<button class="btn ghost sm" data-act="pcMore">הצג עוד ${res.ranked.length - top.length} סניפים</button>` : ''}
     <p class="mut small">המחירים לפי הדיווח של הרשתות. מבצעי מועדון וכרטיס אשראי לא נכללים.</p>`;
@@ -420,78 +444,109 @@ async function pcRunSearch(q) {
 }
 function _pcPaint() { const el = $('#pcResults'); if (el) { el.innerHTML = _pcHits(State.pcHits, Prices.city()); bindPC(el); } else render(); }
 
+const _lines = rows => rows.map(r => ({ label: r.name, codes: Prices.codesOf(r), qty: Number(normNum(r.qty)) || 1 }));
 async function pcCompare() {
   const city = Prices.city();
-  const open = Store.all('shopping').filter(r => !r.bought && Prices.codesOf(r).length);
-  const lines = open.map(r => ({ label: r.name, codes: Prices.codesOf(r), qty: Number(normNum(r.qty)) || 1 }));
+  const lines = _lines(openShop().filter(r => Prices.codesOf(r).length));
   State.pcRes = { loading: true, city }; render();
   try {
     const shards = await Prices.shardsFor([...new Set(lines.flatMap(l => l.codes))]);
-    const ranked = PriceEngine.compare(Prices.index, shards, lines, city, Prices.nowIL());
-    State.pcRes = { city, ranked, labels: lines.map(l => l.label) };
+    const now = Prices.nowIL(), oc = Prices.onlineCity();
+    const ranked = PriceEngine.compare(Prices.index, shards, lines, city, now);
+    const baseline = oc >= 0 ? PriceEngine.compare(Prices.index, shards, lines, oc, now).find(r => r.store.chain === 'rami-levy') || null : null;
+    State.pcRes = { city, ranked, baseline, labels: lines.map(l => l.label) };
   } catch (e) { State.pcRes = { city, error: 'ההשוואה נכשלה. בדקו את החיבור לאינטרנט.' }; }
   State.pcMore = false; render();
 }
 
-async function openProduct(code) {
-  const rec = (State.pcHits && State.pcHits.list || []).find(r => r[0] === code);
-  UI.openSheet(`<h3>${esc(rec ? rec[1] : code)}</h3><p class="mut small">טוען מחירים…</p>`);
-  let sh;
-  try { sh = (await Prices.shardsFor([code]))[code]; } catch (e) { $('#sheetBody').innerHTML = '<p>הטעינה נכשלה.</p>'; return; }
-  const idx = Prices.index, city = Prices.city(), now = Prices.nowIL();
-  const rows = (sh ? sh.rows : []).filter(([si]) => idx.stores[si][4] === city).sort((a, b) => a[1] - b[1]);
-  const dealsBy = {};
-  for (const ref of (sh && sh.deals) || []) {
-    const d = sh.D[ref]; if (!d) continue; const si = Number(ref.split(':')[0]);
-    if ((d[5] && d[5] > now) || (d[6] && d[6] < now)) continue;
-    (dealsBy[si] = dealsBy[si] || []).push(d);
-  }
-  const pk = rec && _packUnit(rec[3]);
-  const html = `<h3>${esc(rec ? rec[1] : code)}</h3>
-    <p class="mut small">${[rec && rec[2], rec && rec[3], /^\d+$/.test(code) ? 'ברקוד ' + code : ''].filter(Boolean).map(esc).join(' · ')}</p>
-    ${rows.length ? `<ul class="plain pc-prices">${rows.map(([si, ag, w], i) => {
-      const s = idx.stores[si];
-      return `<li${i === 0 ? ' class="best"' : ''}><span><b>${esc(Prices.chainName(s[0]))}</b> <small class="mut">${esc(s[2])}</small>${(dealsBy[si] || []).map(d => `<br><small class="ok-t">🏷️ ${esc(d[4])}</small>`).join('')}</span><span class="r"><b>${agor(ag)}</b>${w ? '<small> לק"ג</small>' : ''}</span></li>`;
-    }).join('')}</ul>` : `<p class="empty small">לא נמכר ב${esc(idx.cities[city])} לפי הנתונים.</p>`}
-    <div class="row-btns"><button class="btn primary sm" id="pcAddOne">＋ לרשימת הקניות</button>${pk && rows.length ? '<button class="btn ghost sm" id="pcUnit">⚖️ למחשבון ליחידה</button>' : ''}</div>`;
-  $('#sheetBody').innerHTML = html;
-  const add = $('#pcAddOne'); if (add) add.addEventListener('click', () => { pcAddToList(code); UI.closeSheet(); });
-  const u = $('#pcUnit'); if (u) u.addEventListener('click', () => {
-    const cheapest = rows[0];
-    State.unitRows = State.unitRows || [{ unit: 'גרם' }, { unit: 'גרם' }];
-    const slot = State.unitRows.findIndex(r => !r.price); const r = { name: rec[1], price: String(cheapest[1] / 100), qty: pk.qty, unit: pk.unit };
-    if (slot >= 0) State.unitRows[slot] = r; else State.unitRows.push(r);
-    State.shopMode = 'unit'; UI.closeSheet(); render();
-  });
+/* פריסת מחירים של מוצר (או של פריט ברשימה עם כמה חלופות), לפי עיר או בכל הערים */
+async function openProduct(codes, opts = {}) {
+  codes = [].concat(codes);
+  const st = { code: codes[0], scope: Prices.index ? Prices.city() : 0, sh: null };
+  const title = () => { const r = _hitRec(st.code); return opts.title || (r ? r[1] : st.code); };
+  UI.openSheet(`<h3>${esc(title())}</h3><p class="mut small">טוען מחירים…</p>`);
+  let all;
+  try { all = await Prices.shardsFor(codes); } catch (e) { $('#sheetBody').innerHTML = '<p>הטעינה נכשלה. בדקו את החיבור לאינטרנט.</p>'; return; }
+  const paint = () => {
+    const sh = all[st.code], idx = Prices.index, now = Prices.nowIL(), rec = _hitRec(st.code);
+    const ref = Prices.refPrice(sh);
+    const rows = (sh ? sh.rows : []).filter(([si]) => Prices.inScope(si, st.scope)).sort((a, b) => a[1] - b[1]);
+    const dealsBy = {};
+    for (const r of (sh && sh.deals) || []) {
+      const d = sh.D[r]; if (!d) continue; const si = Number(r.split(':')[0]);
+      if ((d[5] && d[5] > now) || (d[6] && d[6] < now)) continue;
+      (dealsBy[si] = dealsBy[si] || []).push(d);
+    }
+    const line = ([si, ag, w], i) => {
+      const s = idx.stores[si], d = ref ? ag - ref : null;
+      return `<li${i === 0 ? ' class="best"' : ''}><span><b>${esc(Prices.chainName(s[0]))}</b> <small class="mut">${esc(s[2])}</small>${(dealsBy[si] || []).map(x => `<br><small class="ok-t">🏷️ ${esc(x[4])}</small>`).join('')}</span>
+        <span class="r"><b>${agor(ag)}</b>${w ? '<small> לק"ג</small>' : ''}${d ? `<br><small class="${d > 0 ? 'neg' : 'pos'}">${d > 0 ? '+' : '−'}${agor(Math.abs(d))}</small>` : ''}</span></li>`;
+    };
+    let body;
+    if (!rows.length) body = `<p class="empty small">לא נמכר ב${esc(Prices.cityLabel(st.scope))} לפי הנתונים.</p>`;
+    else if (st.scope >= 0) body = `<ul class="plain pc-prices">${rows.map(line).join('')}</ul>`;
+    else {
+      const by = {}; rows.forEach(r => { const c = idx.stores[r[0]][4]; (by[c] = by[c] || []).push(r); });
+      body = Object.keys(by).sort((a, b) => by[a][0][1] - by[b][0][1]).map(c => `<div class="lbl">${esc(idx.cities[c])} · מ-${agor(by[c][0][1])}</div><ul class="plain pc-prices">${by[c].map(line).join('')}</ul>`).join('');
+    }
+    const pk = rec && _packUnit(rec[3]);
+    $('#sheetBody').innerHTML = `<h3>${esc(title())}</h3>
+      <p class="mut small">${[rec && rec[2], rec && rec[3], /^\d+$/.test(st.code) ? 'ברקוד ' + st.code : ''].filter(Boolean).map(esc).join(' · ')}</p>
+      ${codes.length > 1 ? `<div class="lbl">חלופות</div>${UI.chips('pcAlt', codes.map((c, i) => [c, `חלופה ${i + 1}`]), st.code)}` : ''}
+      ${UI.chips('pcScope', Prices.cityChoices(), String(st.scope))}
+      ${ref ? `<p class="small pc-base">🌐 <b>רמי לוי אונליין: ${agor(ref)}</b> <small class="mut">(קו אפס; ההפרש מוצג ליד כל סניף)</small></p>` : ''}
+      ${body}
+      <div class="row-btns">${opts.row ? '<button class="btn ghost sm" id="pcEdit">✏️ עריכת הפריט</button><button class="btn ghost sm" id="pcRelink">🔗 שינוי מוצר</button>' : '<button class="btn primary sm" id="pcAddOne">＋ לרשימת הקניות</button>'}${pk && rows.length ? '<button class="btn ghost sm" id="pcUnit">⚖️ למחשבון ליחידה</button>' : ''}</div>`;
+    const root = $('#sheetBody');
+    UI.bindChips(root, (n, val) => { if (n === 'pcScope') { st.scope = Number(val); paint(); } if (n === 'pcAlt') { st.code = val; paint(); } });
+    const add = $('#pcAddOne', root); if (add) add.addEventListener('click', () => { pcAddToList(st.code); UI.closeSheet(); });
+    const ed = $('#pcEdit', root); if (ed) ed.addEventListener('click', () => UI.editRow('shopping', Store.get('shopping', opts.row.id) || opts.row, (typeof ROW_TITLES !== 'undefined' && ROW_TITLES.shopping) || 'עריכת פריט', render));
+    const rl = $('#pcRelink', root); if (rl) rl.addEventListener('click', () => { UI.closeSheet(); pcStartLink(opts.row, true); });
+    const u = $('#pcUnit', root); if (u) u.addEventListener('click', () => {
+      State.unitRows = State.unitRows || [{ unit: 'גרם' }, { unit: 'גרם' }];
+      const slot = State.unitRows.findIndex(r => !r.price), r = { name: rec[1], price: String(rows[0][1] / 100), qty: pk.qty, unit: pk.unit };
+      if (slot >= 0) State.unitRows[slot] = r; else State.unitRows.push(r);
+      State.shopMode = 'unit'; UI.closeSheet(); render();
+    });
+  };
+  paint();
 }
 
+/* מחיר ברירת מחדל לפריט חדש: רמי לוי אונליין, ואם אין – הזול בעיר */
+const _defaultPrice = rec => { const v = Prices.refOf(rec) || Prices.minAt(rec, Prices.city()); return v ? v / 100 : ''; };
+
 function pcAddToList(code) {
-  const rec = (State.pcHits && State.pcHits.list || []).find(r => r[0] === code); if (!rec) return;
-  const ex = Store.all('shopping').find(r => !r.bought && Prices.codesOf(r).includes(code));
+  const rec = _hitRec(code); if (!rec) return;
+  const ex = openShop().find(r => Prices.codesOf(r).includes(code));
   if (ex) { Store.put('shopping', { ...ex, qty: (Number(normNum(ex.qty)) || 1) + 1 }); UI.toast('הכמות עודכנה ברשימה'); }
-  else {
-    const min = rec[7][Prices.city()];
-    Store.put('shopping', { name: rec[1], qty: 1, price: min ? min / 100 : '', bought: false, codes: code });
-    UI.toast('נוסף לרשימת הקניות');
-  }
+  else { Store.put('shopping', { name: rec[1], qty: 1, price: _defaultPrice(rec), bought: false, codes: code }); UI.toast('נוסף לרשימת הקניות'); }
   State.pcRes = null; render();
 }
 
 function pcLinkPick(code) {
   const row = Store.get('shopping', State.pcLinkFor); if (!row) return;
-  const codes = [...new Set([...Prices.codesOf(row), code])];
-  const rec = (State.pcHits && State.pcHits.list || []).find(r => r[0] === code);
+  const codes = State.pcRelink ? [code] : [...new Set([...Prices.codesOf(row), code])];
+  State.pcRelink = false;
+  const rec = _hitRec(code);
   const upd = { ...row, codes: codes.join(' ') };
-  if (!row.price && rec && rec[7][Prices.city()]) upd.price = rec[7][Prices.city()] / 100;
+  if (rec && (!row.price || codes.length === 1)) { const p = _defaultPrice(rec); if (p) upd.price = p; }
   Store.put('shopping', upd);
   UI.toast(codes.length > 1 ? `קושר (${codes.length} חלופות)` : 'קושר'); State.pcRes = null; _pcPaint();
+}
+
+/* מעבר ללשונית ההשוואה, בחיפוש לפי שם הפריט, כדי לקשר אותו למוצר */
+function pcStartLink(id, replace) {
+  const r = Store.get('shopping', id); if (!r) return;
+  State.pcLinkFor = r.id; State.pcRelink = !!replace; State.shopMode = 'pc'; State.pcQ = r.name; render();
+  pcRunSearch(r.name);
+  const f = $('#pcSearch'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function bindPC(v) {
   v.querySelectorAll('[data-pcprod]').forEach(b => b.addEventListener('click', () => openProduct(b.dataset.pcprod)));
   v.querySelectorAll('[data-pcadd]').forEach(b => b.addEventListener('click', () => pcAddToList(b.dataset.pcadd)));
   v.querySelectorAll('[data-pclinkpick]').forEach(b => b.addEventListener('click', () => pcLinkPick(b.dataset.pclinkpick)));
-  v.querySelectorAll('[data-act="pcLinkCancel"]').forEach(b => b.addEventListener('click', () => { State.pcLinkFor = null; _pcPaint(); }));
+  v.querySelectorAll('[data-act="pcLinkCancel"]').forEach(b => b.addEventListener('click', () => { State.pcLinkFor = null; State.pcRelink = false; _pcPaint(); }));
 }
 
 Object.assign(actions, {
@@ -505,14 +560,25 @@ Object.assign(actions, {
 viewShopping = function () {
   const mode = State.shopMode || 'list';
   return UI.chips('shopMode', [['list', '🛒 רשימה'], ['unit', '⚖️ ליחידה'], ['pc', '💰 השוואה']], mode, 'seg three')
-    + (mode === 'pc' ? viewPriceCompare() : mode === 'unit' ? viewUnit() : _viewShoppingUnit());
+    + (mode === 'pc' ? viewPriceCompare() : mode === 'unit' ? viewUnit() : _viewShoppingUnit() + (typeof viewTrips === 'function' ? viewTrips() : ''));
 };
 const _bindExtraPC = bindExtra;
 bindExtra = function (v) {
+  if (State.tab === 'shopping' && State.shopMode !== 'pc' && State.shopMode !== 'unit') {
+    /* לחיצה על פריט ברשימה: פריסת המחירים שלו (פריט לא מקושר: חיפוש לקישור) */
+    const ul = $('ul.shop', v);
+    if (ul && Drive.connected()) ul.addEventListener('click', e => {
+      const b = e.target.closest('.sname[data-row^="shopping:"]'); if (!b) return;
+      e.stopPropagation(); e.preventDefault();
+      const r = Store.get('shopping', b.dataset.row.split(':')[1]); if (!r) return;
+      const codes = Prices.codesOf(r);
+      if (codes.length) Prices.load().then(() => openProduct(codes, { row: r, title: r.name }), () => UI.editRow('shopping', r, (typeof ROW_TITLES !== 'undefined' && ROW_TITLES.shopping) || 'עריכת פריט', render));
+      else pcStartLink(r.id);
+    }, true);
+  }
   _bindExtraPC(v);
   if (State.tab !== 'shopping') return;
   if (State.shopMode !== 'pc') {
-    /* סימון פריטים מקושרים ברשימה */
     v.querySelectorAll('ul.shop [data-row^="shopping:"]').forEach(b => {
       const r = Store.get('shopping', b.dataset.row.split(':')[1]);
       if (r && Prices.codesOf(r).length) b.insertAdjacentHTML('beforeend', ' <small class="pc-badge" title="מקושר להשוואת מחירים">🔗</small>');
@@ -520,14 +586,11 @@ bindExtra = function (v) {
     return;
   }
   UI.bindChips(v, (n, val) => {
-    if (n === 'pcCity') { Prices.setCity(Prices.index.cities[Number(val)]); State.pcHits = State.pcQ ? State.pcHits : null; State.pcRes = null; if (State.pcQ) pcRunSearch(State.pcQ); else render(); }
+    if (n === 'pcCity') { Prices.setCity(Number(val)); State.pcRes = null; if (State.pcQ) pcRunSearch(State.pcQ); else render(); }
   });
   const f = $('#pcSearch', v);
   if (f) f.addEventListener('submit', e => { e.preventDefault(); const q = f.q.value.trim(); if (q.length >= 2) pcRunSearch(q); });
-  v.querySelectorAll('[data-pclink]').forEach(b => b.addEventListener('click', () => {
-    const r = Store.get('shopping', b.dataset.pclink); State.pcLinkFor = r.id; const q = r.name; const inp = $('#pcSearch input', v); if (inp) inp.value = q; pcRunSearch(q);
-    $('#pcSearch', v).scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }));
+  v.querySelectorAll('[data-pclink]').forEach(b => b.addEventListener('click', () => pcStartLink(b.dataset.pclink)));
   bindPC(v);
 };
 }

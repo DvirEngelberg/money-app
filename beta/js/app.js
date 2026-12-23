@@ -188,7 +188,7 @@ function viewAssets() {
 
 /* ================= קניות ================= */
 function viewShopping() {
-  const all = Store.all('shopping').sort((a, b) => (a.bought - b.bought) || String(a.name).localeCompare(String(b.name), 'he'));
+  const all = Store.all('shopping').filter(r => !r.trip).sort((a, b) => (a.bought - b.bought) || String(a.name).localeCompare(String(b.name), 'he'));
   const total = sum(all, r => (Number(r.price) || 0) * (Number(r.qty) || 1));
   const left = sum(all.filter(r => !r.bought), r => (Number(r.price) || 0) * (Number(r.qty) || 1));
   const done = all.filter(r => r.bought).length;
@@ -202,7 +202,7 @@ function viewShopping() {
         <button class="check" data-toggle="${r.id}" aria-label="סימון כנקנה">${r.bought ? '✓' : ''}</button>
         <button class="sname" data-row="shopping:${r.id}">${esc(r.name)}${Number(r.qty) > 1 ? ` <small>×${r.qty}</small>` : ''}</button>
         <span class="mut">${r.price ? money((Number(r.price) || 0) * (Number(r.qty) || 1), true) : ''}</span></li>`).join('')}</ul>` : '<p class="empty">הרשימה ריקה.</p>'}
-      <div class="row-btns"><button class="btn ghost sm" data-act="shareShop">שתף רשימה</button><button class="btn ghost sm" data-act="clearBought" ${done ? '' : 'disabled'}>נקה שנקנו</button></div>
+      <div class="row-btns"><button class="btn ghost sm" data-act="shareShop">שתף רשימה</button><button class="btn primary sm" data-act="closeTrip" ${done ? '' : 'disabled'}>📦 סגירת קנייה</button><button class="btn ghost sm" data-act="clearBought" ${done ? '' : 'disabled'}>נקה שנקנו</button></div>
       <div class="pace-row"><span>נותר לשלם: <b>${money(left)}</b></span><span>סה״כ: <b>${money(total)}</b></span></div>
     </section>`;
 }
@@ -265,8 +265,9 @@ function bindView(v) {
   const sa = $('#shopAdd', v);
   if (sa) sa.addEventListener('submit', e => {
     e.preventDefault(); const name = sa.name.value.trim(); if (!name) return;
-    const prev = Store.all('shopping').find(r => r.name === name);
-    Store.put('shopping', { name, qty: sa.qty.value || 1, price: prev ? prev.price : '', bought: false }); render(); $('#shopAdd input').focus();
+    /* פריט שכבר קנינו בעבר: לוקחים ממנו מחיר וקישור למוצר (העדכני ביותר) */
+    const prev = Store.all('shopping').filter(r => r.name === name).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+    Store.put('shopping', { name, qty: sa.qty.value || 1, price: prev ? (prev.refprice || prev.price) : '', codes: prev ? prev.codes || '' : '', bought: false }); render(); $('#shopAdd input').focus();
   });
   v.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => { const r = Store.get('shopping', b.dataset.toggle); Store.put('shopping', { ...r, bought: !r.bought }); render(); }));
   const imp = $('#importFile', v); if (imp) imp.addEventListener('change', () => importXlsx(imp.files[0]));
@@ -310,9 +311,9 @@ const actions = {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: XLSX_MIME }));
     a.download = APP.fileName; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   },
-  clearBought() { Store.all('shopping').filter(r => r.bought).forEach(r => Store.remove('shopping', r.id)); render(); },
+  clearBought() { Store.all('shopping').filter(r => r.bought && !r.trip).forEach(r => Store.remove('shopping', r.id)); render(); },
   async shareShop() {
-    const items = Store.all('shopping').filter(r => !r.bought);
+    const items = Store.all('shopping').filter(r => !r.bought && !r.trip);
     const text = 'רשימת קניות:\n' + items.map(r => `• ${r.name}${Number(r.qty) > 1 ? ' ×' + r.qty : ''}`).join('\n');
     try { if (navigator.share) await navigator.share({ title: 'רשימת קניות', text }); else { await navigator.clipboard.writeText(text); UI.toast('הרשימה הועתקה'); } } catch (e) { }
   },

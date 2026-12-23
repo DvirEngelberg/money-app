@@ -398,3 +398,6 @@ html.blur input.amount, html.blur .u-in input, html.blur .cp-amt, html.blur .sh-
 .pc-items li { padding: 7px 0; } .pc-items li.miss { opacity: .7; }
 .pc-prices li.best b { color: var(--ok); }
 .pc-badge { font-size: .75em; opacity: .75; }
+.pc-base { background: var(--card3); border-radius: 10px; padding: 8px 10px; }
+.trips li { display: block; }
+.btn.danger { color: var(--bad, #b3261e); border-color: currentColor; }
